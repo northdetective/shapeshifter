@@ -846,7 +846,7 @@
           ],
           [
             -86.770046,
-            40.788288
+            40.788289
           ],
           [
             -86.770044,
@@ -1159,10 +1159,10 @@
     }
   ],
   "properties": {
-    "name": "Lost Coaster",
+    "name": "Lost Coaster of Superstition Mountain (Indiana Beach)",
     "basemaps": [
       {
-        "id": "custom_layer_1795906649471",
+        "id": "custom_layer_1795909190691",
         "url": "https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_2023_Imagery/ImageServer",
         "wmsLayer": "",
         "layerName": "Indiana 2023 Imagery",
