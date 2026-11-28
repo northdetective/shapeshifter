@@ -3,7 +3,11 @@
   "features": [
     {
       "type": "Feature",
-      "properties": {},
+      "properties": {
+        "name": "Track",
+        "stroke": "#000000",
+        "fill": "#000000"
+      },
       "geometry": {
         "type": "LineString",
         "coordinates": [
@@ -281,6 +285,45 @@
           ]
         ]
       }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "stroke": "#ffffff",
+        "fill": "#ffffff",
+        "name": "Station"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -78.973929,
+              43.028478
+            ],
+            [
+              -78.973747,
+              43.02855
+            ],
+            [
+              -78.973699,
+              43.028486
+            ],
+            [
+              -78.973882,
+              43.028414
+            ],
+            [
+              -78.973929,
+              43.028478
+            ]
+          ]
+        ]
+      }
     }
-  ]
+  ],
+  "properties": {
+    "name": "Silver Comet (Niagara)",
+    "basemaps": []
+  }
 }
