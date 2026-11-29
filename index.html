@@ -156,6 +156,45 @@
         .export-controls button { background: #444; flex: 1; padding: 10px 5px; }
         .export-controls button:hover { background: #222; }
 
+        /* Drawing Order Controls */
+        .order-btn-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            flex-shrink: 0;
+        }
+        .order-btn {
+            background: #fff;
+            color: #333;
+            border: 1px solid #bbb;
+            border-radius: 3px;
+            padding: 1px 5px;
+            font-size: 11px;
+            line-height: 1.3;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .order-btn:hover:not(:disabled) {
+            background: #e6eef8;
+            border-color: #2a75d3;
+            color: #1b5baf;
+        }
+        .order-btn:disabled {
+            opacity: 0.32;
+            cursor: default;
+        }
+        .sublayer-color-picker {
+            width: 24px;
+            height: 20px;
+            padding: 0;
+            border: 1px solid #bbb;
+            border-radius: 3px;
+            cursor: pointer;
+            margin-left: 4px;
+            flex-shrink: 0;
+            background: none;
+        }
+
         /* Make Geoman Toolbar Larger */
         .leaflet-pm-toolbar {
             transform: scale(1.3);
@@ -196,7 +235,7 @@
 					<option value="Roar.geojson">Roar (Six Flags America)</option>
                     <option value="Silver_Comet.geojson">Silver Comet (Niagara)</option>
 					<option value="Superman.geojson">Superman: Ride of Steel (Six Flags America)</option>
-					<option value="Switchback.geojson">Switchback (ZDT)</option>
+					<option value="switchback.geojson">Switchback (ZDT)</option>
                     <option value="WildOne.geojson">Wild One (Six Flags America)</option>
 					<option value="X2.geojson">X2 (Six Flags Magic Mountain)</option>
                 </optgroup>
@@ -253,7 +292,6 @@
                     <option value="Hurricane.geojson">Hurricane (Myrtle Beach Pavilion)</option>
                     <option value="Kingdom_Coaster.geojson">Kingdom Coaster (Dutch Wonderland)</option>
                     <option value="Legend.geojson">Legend (Holiday World)</option>
-					<option value="Lost_Coaster.geojson">Lost Coaster of Superstition Mountain (Indiana Beach)</option>
                     <option value="Medusa.geojson">Medusa (Six Flags Mexico)</option>
                     <option value="Mega_Zeph.geojson">Mega Zeph (Six Flags New Orleans)</option>
                     <option value="New_Mexico_Rattler.geojson">New Mexico Rattler (Cliff's)</option>
@@ -268,7 +306,6 @@
                     <option value="Tonnerre_2_Zeus.geojson">Tonnerre 2 Zeus (Parc Astérix)</option>
                     <option value="Tremors.geojson">Tremors (Silverwood)</option>
                     <option value="Twisted_Twins.geojson">Twisted Twins (Kentucky Kingdom)</option>
-					<option value="Underground.geojson">Underground (Adventureland)</option>
                     <option value="Villain.geojson">Villain (Geauga Lake)</option>
                     <option value="Zach's_Zoomer.geojson">Zach's Zoomer (Michigan's Adventure)</option>
                     <option value="Zeus.geojson">Zeus (Mount Olympus)</option>
@@ -332,6 +369,7 @@
 
                 <optgroup label="Other - Wood">
 					<option value="Bobs.geojson">Bobs (Riverview Park)</option>
+					<option value="Hercules.geojson">Hercules (Dorney Park)</option>
 					<option value="Rolling_Thunder.geojson">Rolling Thunder (Six Flags Great Adventure)</option>
                     <option value="Wildcat.geojson">Wildcat (Bertrand Island)</option>
 					<option value="Wild_Cat.geojson">Wildcat (Hersheypark, 1923)</option>
@@ -774,6 +812,21 @@
             return false;
         }
 
+        function getTileUrlForCoords(layer, coords) {
+            if (!layer || typeof layer.getTileUrl !== 'function') return '';
+            if (!coords || typeof coords.z !== 'number') return layer.getTileUrl(coords);
+            const origGetZoomForUrl = layer._getZoomForUrl;
+            if (typeof origGetZoomForUrl === 'function') {
+                layer._getZoomForUrl = () => coords.z;
+                try {
+                    return layer.getTileUrl(coords);
+                } finally {
+                    layer._getZoomForUrl = origGetZoomForUrl;
+                }
+            }
+            return layer.getTileUrl(coords);
+        }
+
         function loadFallbackTile(layer, coords, currentZoom, onDone, minZoom = Math.max(1, coords.z - 5)) {
             if (currentZoom <= minZoom || currentZoom <= 1) {
                 onDone(new Error('Fallback limit reached'));
@@ -786,22 +839,17 @@
                 Math.floor(coords.y / scaleDiff)
             );
             ancestorCoords.z = ancestorZoom;
-            const currentUrl = layer.getTileUrl(coords);
-            const ancestorUrl = layer.getTileUrl(ancestorCoords);
+            const currentUrl = getTileUrlForCoords(layer, coords);
+            const ancestorUrl = getTileUrlForCoords(layer, ancestorCoords);
             if (!ancestorUrl || ancestorUrl === currentUrl) {
                 onDone(new Error('No distinct fallback tile URL'));
                 return;
             }
-            const parentImg = new Image();
-            const isEsri = layer._url && layer._url.includes('arcgisonline.com');
-            if (isEsri) parentImg.crossOrigin = 'anonymous';
 
-            parentImg.onload = function() {
-                if (isEsri && ancestorZoom >= 18 && isEsriPlaceholder(parentImg)) {
-                    // Ancestor is also placeholder, recurse up to find highest real resolution
-                    loadFallbackTile(layer, coords, ancestorZoom, onDone, minZoom);
-                    return;
-                }
+            if (!layer._fallbackCache) layer._fallbackCache = new Map();
+            if (layer._fallbackCache.size > 300) layer._fallbackCache.clear();
+
+            const drawFromParent = (parentImg) => {
                 try {
                     const canvas = document.createElement('canvas');
                     canvas.width = 256;
@@ -812,11 +860,54 @@
                     const sy = (coords.y % scaleDiff) * subSize;
                     ctx.drawImage(parentImg, sx, sy, subSize, subSize, 0, 0, 256, 256);
                     onDone(null, canvas);
-                } catch(e) {
+                } catch (e) {
                     onDone(e);
                 }
             };
+
+            const cached = layer._fallbackCache.get(ancestorUrl);
+            if (cached) {
+                if (cached.status === 'ok') {
+                    drawFromParent(cached.img);
+                } else if (cached.status === 'err') {
+                    loadFallbackTile(layer, coords, ancestorZoom, onDone, minZoom);
+                } else {
+                    cached.waiters.push((ok, img) => {
+                        if (ok) drawFromParent(img);
+                        else loadFallbackTile(layer, coords, ancestorZoom, onDone, minZoom);
+                    });
+                }
+                return;
+            }
+
+            const entry = { status: 'pending', img: null, waiters: [] };
+            layer._fallbackCache.set(ancestorUrl, entry);
+
+            const parentImg = new Image();
+            const isEsri = layer._url && layer._url.includes('arcgisonline.com');
+            if (isEsri) parentImg.crossOrigin = 'anonymous';
+
+            const finishWaiters = (ok, img) => {
+                const waiters = entry.waiters.splice(0);
+                for (const cb of waiters) cb(ok, img);
+            };
+
+            parentImg.onload = function() {
+                if (isEsri && ancestorZoom >= 18 && isEsriPlaceholder(parentImg)) {
+                    entry.status = 'err';
+                    finishWaiters(false, null);
+                    // Ancestor is also placeholder, recurse up to find highest real resolution
+                    loadFallbackTile(layer, coords, ancestorZoom, onDone, minZoom);
+                    return;
+                }
+                entry.status = 'ok';
+                entry.img = parentImg;
+                finishWaiters(true, parentImg);
+                drawFromParent(parentImg);
+            };
             parentImg.onerror = function() {
+                entry.status = 'err';
+                finishWaiters(false, null);
                 loadFallbackTile(layer, coords, ancestorZoom, onDone, minZoom);
             };
             parentImg.src = ancestorUrl;
@@ -837,33 +928,42 @@
             tile.alt = '';
             tile.setAttribute('role', 'presentation');
 
+            let tileFinished = false;
+            function finishTile(err) {
+                if (tileFinished) return;
+                tileFinished = true;
+                done(err || null, tile);
+            }
+
             let fallbackTriggered = false;
             function triggerFallback() {
-                if (fallbackTriggered) return;
+                if (fallbackTriggered || tileFinished) return;
                 fallbackTriggered = true;
                 loadFallbackTile(self, coords, coords.z, function(err, canvas) {
                     if (!err && canvas) {
                         try {
                             tile.src = canvas.toDataURL();
-                            done(null, tile);
-                        } catch(e) {
-                            done(err, tile);
+                            finishTile(null);
+                        } catch (e) {
+                            finishTile(e);
                         }
                     } else {
-                        done(err || new Error('Tile load failed'), tile);
+                        finishTile(err || new Error('Tile load failed'));
                     }
                 });
             }
 
             L.DomEvent.on(tile, 'load', function() {
+                if (tileFinished) return;
                 if (isEsri && coords.z >= 18 && isEsriPlaceholder(tile)) {
                     triggerFallback();
                     return;
                 }
-                done(null, tile);
+                finishTile(null);
             });
 
-            L.DomEvent.on(tile, 'error', function(err) {
+            L.DomEvent.on(tile, 'error', function() {
+                if (tileFinished) return;
                 // If tile fails (404, network error, etc.), trigger parent fallback
                 triggerFallback();
             });
@@ -1036,6 +1136,33 @@
         // Custom Layer Logic
         let customBasemaps = [];
         let customLayerCount = 1;
+
+        function reorderArrayItem(arr, fromIndex, actionOrDelta) {
+            if (!Array.isArray(arr) || fromIndex < 0 || fromIndex >= arr.length) return false;
+            let toIndex = fromIndex;
+            if (actionOrDelta === 'front') {
+                toIndex = 0;
+            } else if (actionOrDelta === 'back') {
+                toIndex = arr.length - 1;
+            } else if (typeof actionOrDelta === 'number') {
+                toIndex = Math.max(0, Math.min(arr.length - 1, fromIndex + actionOrDelta));
+            }
+            if (toIndex === fromIndex) return false;
+            const [item] = arr.splice(fromIndex, 1);
+            arr.splice(toIndex, 0, item);
+            return true;
+        }
+
+        function buildOrderButtonsHtml(handlerCallPrefix, index, total, itemLabel = 'item') {
+            const atFront = index <= 0;
+            const atBack = index >= total - 1;
+            return `<span class="order-btn-group">` +
+                `<button class="order-btn" ${atFront ? 'disabled' : ''} onclick="${handlerCallPrefix}, 'front')" title="Bring ${itemLabel} to front (on top)">⤒</button>` +
+                `<button class="order-btn" ${atFront ? 'disabled' : ''} onclick="${handlerCallPrefix}, -1)" title="Move ${itemLabel} forward (up)">▲</button>` +
+                `<button class="order-btn" ${atBack ? 'disabled' : ''} onclick="${handlerCallPrefix}, 1)" title="Move ${itemLabel} backward (down)">▼</button>` +
+                `<button class="order-btn" ${atBack ? 'disabled' : ''} onclick="${handlerCallPrefix}, 'back')" title="Send ${itemLabel} to back (underneath)">⤓</button>` +
+            `</span>`;
+        }
 
         // After every discrete zoom, re-project all distortable image overlays.
         // Uses requestAnimationFrame so _reset() runs after Leaflet has fully
@@ -1781,65 +1908,88 @@
                     }
                 }
                 
+                function resolveArcGISMaxNativeZoom(data) {
+                    if (!data) return undefined;
+                    if (typeof data.maxLOD === 'number') return data.maxLOD;
+                    const lods = data.tileInfo && Array.isArray(data.tileInfo.lods) ? data.tileInfo.lods : [];
+                    if (lods.length === 0) return undefined;
+
+                    // ArcGIS services (e.g. VBMP) often publish 0..23 lods in tileInfo while only caching down to a stated scale
+                    const descText = `${data.serviceDescription || ''} ${data.description || ''}`
+                        .replace(/<[^>]*>/g, ' ')
+                        .replace(/\s+/g, ' ');
+                    const scaleRangeMatch = descText.match(/tiled\s+at\s+\d+\s+levels?\s+from\s+1:([\d,]+(?:\.\d+)?)\s+to\s+1:([\d,]+(?:\.\d+)?)/i)
+                        || descText.match(/from\s+1:([\d,]+(?:\.\d+)?)\s+to\s+1:([\d,]+(?:\.\d+)?)/i);
+                    if (scaleRangeMatch) {
+                        const s1 = parseFloat(scaleRangeMatch[1].replace(/,/g, ''));
+                        const s2 = parseFloat(scaleRangeMatch[2].replace(/,/g, ''));
+                        const targetScale = Math.min(s1, s2);
+                        if (isFinite(targetScale) && targetScale > 0) {
+                            let bestLod = null;
+                            let bestDiff = Infinity;
+                            for (const lod of lods) {
+                                if (typeof lod.scale !== 'number' || lod.scale <= 0) continue;
+                                const diff = Math.abs(lod.scale - targetScale) / targetScale;
+                                if (diff < 0.02 && diff < bestDiff) {
+                                    bestDiff = diff;
+                                    bestLod = lod.level;
+                                }
+                            }
+                            if (bestLod !== null) return bestLod;
+                        }
+                    }
+
+                    let maxLod = lods[lods.length - 1].level;
+                    if (typeof data.maxScale === 'number' && data.maxScale > 0) {
+                        const eligible = lods.filter(l => typeof l.scale === 'number' && l.scale >= data.maxScale * 0.95);
+                        if (eligible.length > 0) {
+                            maxLod = Math.min(maxLod, eligible[eligible.length - 1].level);
+                        }
+                    }
+                    return maxLod;
+                }
+
                 if (isCached) {
                     if (!layerName) {
                         const urlParts = mapServerBaseUrl.replace(/\/$/, '').split('/');
                         layerName = (urlParts.length > 1) ? urlParts[urlParts.length - 2].replace(/_/g, ' ') : `Custom Layer ${customLayerCount++}`;
                     }
-                    const tileMaxLOD = (mapServerData && typeof mapServerData.maxLOD === 'number')
-                        ? mapServerData.maxLOD
-                        : ((mapServerData && mapServerData.tileInfo && mapServerData.tileInfo.lods && mapServerData.tileInfo.lods.length > 0)
-                            ? mapServerData.tileInfo.lods[mapServerData.tileInfo.lods.length - 1].level
-                            : undefined);
+                    const tileMaxLOD = resolveArcGISMaxNativeZoom(mapServerData);
+                    const cleanTileBase = mapServerBaseUrl.replace(/\/$/, '');
+                    const tileOpts = {
+                        opacity: 1,
+                        maxZoom: 24,
+                        attribution: (mapServerData && mapServerData.copyrightText) || ''
+                    };
+                    if (needsNoReferrer) tileOpts.referrerPolicy = 'no-referrer';
+                    if (tileMaxLOD !== undefined) tileOpts.maxNativeZoom = tileMaxLOD;
+                    newLayer = L.tileLayer(`${cleanTileBase}/tile/{z}/{y}/{x}`, tileOpts);
 
-                    if (needsNoReferrer) {
-                        const cleanTileBase = mapServerBaseUrl.replace(/\/$/, '');
-                        const errorTileUrl = (L.esri && L.esri.TiledMapLayer && L.esri.TiledMapLayer.prototype.options.errorTileUrl) || '';
-                        const tileOpts = {
-                            opacity: 1,
-                            maxZoom: 24,
-                            referrerPolicy: 'no-referrer',
-                            attribution: (mapServerData && mapServerData.copyrightText) || '',
-                            errorTileUrl: errorTileUrl
-                        };
-                        if (tileMaxLOD !== undefined) tileOpts.maxNativeZoom = tileMaxLOD;
-                        newLayer = L.tileLayer(`${cleanTileBase}/tile/{z}/{y}/{x}`, tileOpts);
-
-                        if (mapServerData && mapServerData.tileInfo && mapServerData.tileInfo.lods && L.esri && L.esri.TiledMapLayer && L.esri.TiledMapLayer.MercatorZoomLevels) {
-                            const lodMap = {};
-                            const mercatorZooms = L.esri.TiledMapLayer.MercatorZoomLevels;
-                            for (const lod of mapServerData.tileInfo.lods) {
-                                for (const zKey in mercatorZooms) {
-                                    if (Math.abs(lod.resolution / mercatorZooms[zKey] - 1) < 0.1) {
-                                        lodMap[zKey] = lod.level;
-                                        break;
-                                    }
+                    if (mapServerData && mapServerData.tileInfo && mapServerData.tileInfo.lods && L.esri && L.esri.TiledMapLayer && L.esri.TiledMapLayer.MercatorZoomLevels) {
+                        const lodMap = {};
+                        const mercatorZooms = L.esri.TiledMapLayer.MercatorZoomLevels;
+                        for (const lod of mapServerData.tileInfo.lods) {
+                            for (const zKey in mercatorZooms) {
+                                if (Math.abs(lod.resolution / mercatorZooms[zKey] - 1) < 0.1) {
+                                    lodMap[zKey] = lod.level;
+                                    break;
                                 }
                             }
-                            const hasRemappedLod = Object.keys(lodMap).some(k => String(lodMap[k]) !== String(k));
-                            if (hasRemappedLod) {
-                                newLayer.getTileUrl = function(coords) {
-                                    const z = this._getZoomForUrl();
-                                    const mappedZ = lodMap[z] !== undefined ? lodMap[z] : z;
-                                    return L.Util.template(this._url, L.extend({
-                                        r: L.Browser.retina ? '@2x' : '',
-                                        s: this._getSubdomain(coords),
-                                        x: coords.x,
-                                        y: coords.y,
-                                        z: mappedZ
-                                    }, this.options));
-                                };
-                            }
                         }
-                    } else {
-                        const esriTileOpts = {
-                            url: mapServerBaseUrl,
-                            opacity: 1,
-                            maxZoom: 24,
-                            useCors: false
-                        };
-                        if (tileMaxLOD !== undefined) esriTileOpts.maxNativeZoom = tileMaxLOD;
-                        newLayer = L.esri.tiledMapLayer(esriTileOpts);
+                        const hasRemappedLod = Object.keys(lodMap).some(k => String(lodMap[k]) !== String(k));
+                        if (hasRemappedLod) {
+                            newLayer.getTileUrl = function(coords) {
+                                const z = (coords && typeof coords.z === 'number') ? coords.z : this._getZoomForUrl();
+                                const mappedZ = lodMap[z] !== undefined ? lodMap[z] : z;
+                                return L.Util.template(this._url, L.extend({
+                                    r: L.Browser.retina ? '@2x' : '',
+                                    s: this._getSubdomain(coords),
+                                    x: coords.x,
+                                    y: coords.y,
+                                    z: mappedZ
+                                }, this.options));
+                            };
+                        }
                     }
                 } else {
                     let finalLayerIds = null;
@@ -1940,9 +2090,34 @@
             }
 
             if (newLayer && typeof newLayer.on === 'function') {
+                let tileLoadCount = 0;
+                let tileErrorCount = 0;
+                let suppressedWarningLogged = false;
+                let coverageCheckTimer = null;
+                newLayer.on('tileload', function() {
+                    tileLoadCount++;
+                });
                 newLayer.on('tileerror', function(error) {
-                    const tileUrl = (error && error.tile) ? error.tile.src : '';
-                    console.warn(`Tile failed to load for layer ${layerName}:`, error, tileUrl);
+                    tileErrorCount++;
+                    const rawSrc = (error && error.tile) ? error.tile.src : '';
+                    const tileUrl = (rawSrc && !rawSrc.startsWith('data:'))
+                        ? rawSrc
+                        : ((error && error.coords && typeof newLayer.getTileUrl === 'function')
+                            ? getTileUrlForCoords(newLayer, error.coords)
+                            : rawSrc);
+                    if (tileErrorCount <= 3) {
+                        console.warn(`Tile failed to load for layer ${layerName}:`, tileUrl, error);
+                    } else if (!suppressedWarningLogged) {
+                        suppressedWarningLogged = true;
+                        console.warn(`Further tile load warnings for layer "${layerName}" are suppressed (total errors so far: ${tileErrorCount}).`);
+                    }
+                    if (!silent && isMapServer && !coverageCheckTimer) {
+                        coverageCheckTimer = setTimeout(() => {
+                            if (map.hasLayer(newLayer) && tileLoadCount === 0 && tileErrorCount >= 4) {
+                                alert(`No tiles loaded for "${layerName}" at this location.\n\nThe server returned missing tiles (404 / blocked). This imagery service may only cover specific regions for that year or may not cover this area.`);
+                            }
+                        }, 1500);
+                    }
                 });
             }
 
@@ -1997,12 +2172,11 @@
                             ` : ''}
                             <button onclick="removeCustomBasemap(${index})" style="background: #ff4d4f; color: white; border: none; border-radius: 3px; padding: 4px 8px; cursor: pointer; font-size: 12px;" title="Remove layer">X</button>
                         </div>
-                        <div style="width: 100%; display: flex; align-items: center; gap: 10px;">
+                        <div style="width: 100%; display: flex; align-items: center; gap: 8px;">
                             <label style="font-size: 11px; color: #555;">Opacity:</label>
                             <input type="range" min="0" max="1" step="0.05" value="${(b.layer.options && b.layer.options.opacity !== undefined) ? b.layer.options.opacity : 1}" 
                                    oninput="changeBasemapOpacity(${index}, this.value)" style="flex-grow: 1; cursor: pointer;">
-                            <button onclick="bringBasemapFront(${index})" style="background: #eee; border: 1px solid #ccc; font-size: 11px; padding: 2px 5px; cursor:pointer; border-radius: 3px;" title="Bring to Front">⬆️</button>
-                            <button onclick="sendBasemapBack(${index})" style="background: #eee; border: 1px solid #ccc; font-size: 11px; padding: 2px 5px; cursor:pointer; border-radius: 3px;" title="Send to Back">⬇️</button>
+                            ${buildOrderButtonsHtml(`moveBasemapOrder(${index}`, index, customBasemaps.length, 'layer')}
                         </div>
                     </div>
                 `;
@@ -2021,27 +2195,24 @@
             }
         };
 
-        window.bringBasemapFront = function(index) {
-            const b = customBasemaps[index];
-            if (!b || !b.layer) return;
-            if (typeof b.layer.bringToFront === 'function') {
-                b.layer.bringToFront();
-                customBasemaps.splice(index, 1);
-                customBasemaps.unshift(b);
+        function applyCustomBasemapsOrder() {
+            for (let i = customBasemaps.length - 1; i >= 0; i--) {
+                const b = customBasemaps[i];
+                if (b && b.layer && typeof b.layer.bringToFront === 'function') {
+                    b.layer.bringToFront();
+                }
+            }
+        }
+
+        window.moveBasemapOrder = function(index, actionOrDelta) {
+            if (reorderArrayItem(customBasemaps, index, actionOrDelta)) {
+                applyCustomBasemapsOrder();
                 renderCustomBasemapsList();
             }
         };
 
-        window.sendBasemapBack = function(index) {
-            const b = customBasemaps[index];
-            if (!b || !b.layer) return;
-            if (typeof b.layer.bringToBack === 'function') {
-                b.layer.bringToBack();
-                customBasemaps.splice(index, 1);
-                customBasemaps.push(b);
-                renderCustomBasemapsList();
-            }
-        };
+        window.bringBasemapFront = function(index) { window.moveBasemapOrder(index, 'front'); };
+        window.sendBasemapBack = function(index) { window.moveBasemapOrder(index, 'back'); };
 
         window.toggleLockBasemap = function(index) {
             const b = customBasemaps[index];
@@ -2618,13 +2789,29 @@
 
                 function replaceLayerInOwner(owner, oldLayer, newLayers) {
                     if (!owner) return;
+                    let oldOrderIdx = -1;
+                    if (owner.type === 'saved' && owner.shape) {
+                        syncShapeFeatureOrder(owner.shape);
+                        oldOrderIdx = owner.shape.featureOrder.indexOf(oldLayer._leaflet_id);
+                    }
                     removeLayerFromGroup(owner.container, oldLayer);
                     if (map.hasLayer(oldLayer)) map.removeLayer(oldLayer);
-                    newLayers.forEach(nl => owner.container.addLayer(nl));
-                    if (owner.type === 'saved' && getAllLeafLayers(owner.shape.layerGroup).length === 0) {
-                        const idx = savedShapesData.indexOf(owner.shape);
-                        if (idx !== -1) savedShapesData.splice(idx, 1);
+                    newLayers.forEach(nl => {
+                        L.stamp(nl);
+                        owner.container.addLayer(nl);
+                    });
+                    if (owner.type === 'saved') {
+                        if (getAllLeafLayers(owner.shape.layerGroup).length === 0) {
+                            const idx = savedShapesData.indexOf(owner.shape);
+                            if (idx !== -1) savedShapesData.splice(idx, 1);
+                        } else {
+                            if (oldOrderIdx !== -1) {
+                                owner.shape.featureOrder.splice(oldOrderIdx, 1, ...newLayers.map(nl => nl._leaflet_id));
+                            }
+                            syncShapeFeatureOrder(owner.shape, 'front');
+                        }
                     }
+                    applyVectorDrawOrder();
                 }
 
                 function isClosedRing(pts) {
@@ -3151,6 +3338,8 @@
                     layer.feature.properties.fill = targetShape.color;
 
                     targetShape.layerGroup.addLayer(layer);
+                    syncShapeFeatureOrder(targetShape, 'front');
+                    applyVectorDrawOrder();
                     renderSavedList();
                 } else {
                     activeDrawnLayers.addLayer(layer);
@@ -3185,6 +3374,7 @@
                 const shape = savedShapesData[i];
                 if (removeLayerFromGroup(shape.layerGroup, removedLayer)) {
                     listChanged = true;
+                    syncShapeFeatureOrder(shape);
                     if (getAllLeafLayers(shape.layerGroup).length === 0) {
                         savedShapesData.splice(i, 1);
                     }
@@ -3192,6 +3382,7 @@
             }
 
             if (listChanged) {
+                applyVectorDrawOrder();
                 renderSavedList();
             }
         });
@@ -3283,6 +3474,85 @@
         function groupHasLayer(group, targetLayer) {
             return getAllLeafLayers(group).includes(targetLayer);
         }
+
+        function syncShapeFeatureOrder(shape, newItemsMode = 'front') {
+            if (!shape || !shape.layerGroup) return [];
+            const leafLayers = getAllLeafLayers(shape.layerGroup);
+            const byId = new Map();
+            leafLayers.forEach(l => {
+                L.stamp(l);
+                byId.set(l._leaflet_id, l);
+            });
+            const existingOrder = Array.isArray(shape.featureOrder)
+                ? shape.featureOrder.filter(id => byId.has(id))
+                : [];
+            const existingSet = new Set(existingOrder);
+            const missingIds = leafLayers
+                .filter(l => !existingSet.has(l._leaflet_id))
+                .map(l => l._leaflet_id);
+
+            if (missingIds.length > 0) {
+                if (newItemsMode === 'import') {
+                    shape.featureOrder = missingIds.slice().reverse().concat(existingOrder);
+                } else if (newItemsMode === 'back') {
+                    shape.featureOrder = existingOrder.concat(missingIds);
+                } else {
+                    shape.featureOrder = missingIds.concat(existingOrder);
+                }
+            } else {
+                shape.featureOrder = existingOrder;
+            }
+            return shape.featureOrder;
+        }
+
+        function getOrderedLeafLayers(shape) {
+            if (!shape || !shape.layerGroup) return [];
+            syncShapeFeatureOrder(shape, 'front');
+            const leafLayers = getAllLeafLayers(shape.layerGroup);
+            const byId = new Map(leafLayers.map(l => [l._leaflet_id, l]));
+            return shape.featureOrder.map(id => byId.get(id)).filter(Boolean);
+        }
+
+        function applyVectorDrawOrder() {
+            let markerZOffset = 0;
+            for (let i = savedShapesData.length - 1; i >= 0; i--) {
+                const shape = savedShapesData[i];
+                const orderedLeaves = getOrderedLeafLayers(shape);
+                for (let j = orderedLeaves.length - 1; j >= 0; j--) {
+                    const leaf = orderedLeaves[j];
+                    if (typeof leaf.bringToFront === 'function' && map.hasLayer(leaf)) {
+                        leaf.bringToFront();
+                    } else if (typeof leaf.setZIndexOffset === 'function' && map.hasLayer(leaf)) {
+                        leaf.setZIndexOffset(markerZOffset);
+                    }
+                    markerZOffset += 10;
+                }
+            }
+            if (typeof activeDrawnLayers !== 'undefined' && activeDrawnLayers && typeof activeDrawnLayers.bringToFront === 'function') {
+                activeDrawnLayers.bringToFront();
+            }
+        }
+
+        window.moveShapeOrder = function(shapeId, actionOrDelta) {
+            const idx = savedShapesData.findIndex(s => s.id === shapeId);
+            if (idx === -1) return;
+            if (reorderArrayItem(savedShapesData, idx, actionOrDelta)) {
+                applyVectorDrawOrder();
+                renderSavedList();
+            }
+        };
+
+        window.moveSubLayerOrder = function(shapeId, layerId, actionOrDelta) {
+            const shape = savedShapesData.find(s => s.id === shapeId);
+            if (!shape || !shape.layerGroup) return;
+            syncShapeFeatureOrder(shape, 'front');
+            const idx = shape.featureOrder.indexOf(layerId);
+            if (idx === -1) return;
+            if (reorderArrayItem(shape.featureOrder, idx, actionOrDelta)) {
+                applyVectorDrawOrder();
+                renderSavedList();
+            }
+        };
 
         function syncGeomanVerticesRobust(layer, targetCoords) {
             if (!layer || !layer.pm) return;
@@ -3378,7 +3648,10 @@
             syncGeomanVerticesRobust(layer, shiftCoordsByDelta(groupMoveData.baseStartCoords, dLat, dLng));
         }
         
-        function handleDragEnd(e) { groupMoveData = null; }
+        function handleDragEnd(e) {
+            groupMoveData = null;
+            requestAnimationFrame(applyVectorDrawOrder);
+        }
 
         function getGroupRotationCenter(shapeGroup) {
             const allLayers = getAllLeafLayers(shapeGroup);
@@ -3492,7 +3765,8 @@
         }
         
         function handleRotateEnd(e) {
-            groupRotateData = null; 
+            groupRotateData = null;
+            requestAnimationFrame(applyVectorDrawOrder);
         }
 
         function handleRotateDisable(e) { }
@@ -3502,6 +3776,10 @@
         map.on('pm:rotate', handleRotate);
         map.on('pm:rotateend', handleRotateEnd);
 
+        function handleLayerPmEdit() {
+            requestAnimationFrame(applyVectorDrawOrder);
+        }
+
         // Bind drag events on newly added layers
         map.on('layeradd', e => {
             if (e.layer && (e.layer instanceof L.Polygon || e.layer instanceof L.Polyline || e.layer instanceof L.Marker)) {
@@ -3510,12 +3788,14 @@
                 e.layer.off('pm:dragend', handleDragEnd);
                 e.layer.off('pm:rotateenable', handleRotateEnable);
                 e.layer.off('pm:rotatedisable', handleRotateDisable);
+                e.layer.off('pm:edit', handleLayerPmEdit);
                 
                 e.layer.on('pm:dragstart', handleDragStart);
                 e.layer.on('pm:drag', handleDrag);
                 e.layer.on('pm:dragend', handleDragEnd);
                 e.layer.on('pm:rotateenable', handleRotateEnable);
                 e.layer.on('pm:rotatedisable', handleRotateDisable);
+                e.layer.on('pm:edit', handleLayerPmEdit);
             }
         });
 
@@ -3604,13 +3884,17 @@
                     }
                 }).addTo(map);
 
-                savedShapesData.push({
+                const pretracedShape = {
                     id: (window.forceDropdownTarget = Date.now()),
                     name: shapeName,
                     color: shapeColor,
                     layerGroup: importedGroup,
-                    originalGeoJson: JSON.parse(JSON.stringify(importedGroup.toGeoJSON()))
-                });
+                    originalGeoJson: JSON.parse(JSON.stringify(importedGroup.toGeoJSON())),
+                    featureOrder: []
+                };
+                syncShapeFeatureOrder(pretracedShape, 'import');
+                savedShapesData.unshift(pretracedShape);
+                applyVectorDrawOrder();
 
                 if (!shouldTeleport) {
                     map.fitBounds(importedGroup.getBounds(), { padding: [50, 50] });
@@ -3979,13 +4263,17 @@
                     }
                 }).addTo(map);
 
-                savedShapesData.push({
+                const importedShape = {
                     id: (window.forceDropdownTarget = Date.now()),
                     name: finalShapeName,
                     color: finalShapeColor,
                     layerGroup: importedGroup,
-                    originalGeoJson: JSON.parse(JSON.stringify(importedGroup.toGeoJSON()))
-                });
+                    originalGeoJson: JSON.parse(JSON.stringify(importedGroup.toGeoJSON())),
+                    featureOrder: []
+                };
+                syncShapeFeatureOrder(importedShape, 'import');
+                savedShapesData.unshift(importedShape);
+                applyVectorDrawOrder();
 
                 if (!shouldTeleport) {
                     map.fitBounds(importedGroup.getBounds(), { padding: [50, 50] });
@@ -4028,13 +4316,17 @@
                     }
                 }).addTo(map);
 
-                savedShapesData.push({
+                const savedShape = {
                     id: (window.forceDropdownTarget = Date.now()),
                     name: shapeName,
                     color: '#ff2a00',
                     layerGroup: permanentGroup,
-                    originalGeoJson: JSON.parse(JSON.stringify(geojsonData)) 
-                });
+                    originalGeoJson: JSON.parse(JSON.stringify(geojsonData)),
+                    featureOrder: []
+                };
+                syncShapeFeatureOrder(savedShape, 'import');
+                savedShapesData.unshift(savedShape);
+                applyVectorDrawOrder();
 
                 document.getElementById('shape-name').value = '';
             } else {
@@ -4054,6 +4346,8 @@
                     newLayers.eachLayer(layer => {
                         targetShape.layerGroup.addLayer(layer);
                     });
+                    syncShapeFeatureOrder(targetShape, 'front');
+                    applyVectorDrawOrder();
                 }
             }
             
@@ -4069,7 +4363,14 @@
             const currentTargetValue = targetSelect.value;
             targetSelect.innerHTML = '<option value="new">Create new layer</option>';
 
-            savedShapesData.forEach(shape => {
+            if (savedShapesData.length > 0) {
+                const listHint = document.createElement('div');
+                listHint.style.cssText = 'font-size: 11px; color: #666; margin-bottom: 8px;';
+                listHint.innerHTML = '<strong>Layers</strong>';
+                listContainer.appendChild(listHint);
+            }
+
+            savedShapesData.forEach((shape, shapeIndex) => {
                 // Populate dropdown
                 const option = document.createElement('option');
                 option.value = shape.id;
@@ -4080,10 +4381,10 @@
                 itemDiv.className = 'saved-item';
                 
                 let subLayersHtml = '';
-                const layers = getAllLeafLayers(shape.layerGroup);
+                const layers = getOrderedLeafLayers(shape);
                 if (layers.length >= 1) {
-                    subLayersHtml = '<div style="margin: 8px 0; padding: 5px 10px; background: #eee; border-radius: 4px;">';
-                    subLayersHtml += `<div style="font-size: 12px; color: #555; margin-bottom: 5px; font-weight: bold;">${layers.length > 1 ? 'Grouped Features' : 'Features'}</div>`;
+                    subLayersHtml = '<div style="margin: 8px 0; padding: 5px 8px; background: #eee; border-radius: 4px;">';
+                    subLayersHtml += `<div style="font-size: 12px; color: #555; margin-bottom: 5px; font-weight: bold;">${layers.length > 1 ? 'Grouped features' : 'Features'}</div>`;
                     layers.forEach((layer, index) => {
                         let layerName = (layer.feature && layer.feature.properties && layer.feature.properties.name) ? layer.feature.properties.name : null;
                         if (!layerName) {
@@ -4093,12 +4394,13 @@
                         const subId = layer._leaflet_id;
                         const layerColor = (layer.options && layer.options.color) ? layer.options.color : (shape.color || '#ff2a00');
                         subLayersHtml += `
-                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 13px;">
-                                <span style="flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 5px;">${layerName}</span>
-                                <button onclick="renameSubLayer(${shape.id}, ${subId})" style="background:none; border:none; cursor:pointer; padding:0 3px; font-size: 14px;" title="Rename part">✏️</button>
-                                <button onclick="duplicateSubLayer(${shape.id}, ${subId})" style="background:none; border:none; cursor:pointer; padding:0 3px; font-size: 14px;" title="Duplicate part">📋</button>
-                                <button onclick="deleteSubLayer(${shape.id}, ${subId})" style="background:none; border:none; cursor:pointer; padding:0 3px; font-size: 14px;" title="Delete part">🗑️</button>
-                                <input type="color" value="${layerColor}" oninput="changeSubLayerColor(${shape.id}, ${subId}, this.value)" onchange="changeSubLayerColor(${shape.id}, ${subId}, this.value)" style="margin-left: 5px;" title="Change part color">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 13px; gap: 2px;">
+                                <span style="flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px;">${layerName}</span>
+                                ${buildOrderButtonsHtml(`moveSubLayerOrder(${shape.id}, ${subId}`, index, layers.length, 'part')}
+                                <button onclick="renameSubLayer(${shape.id}, ${subId})" style="background:none; border:none; cursor:pointer; padding:0 2px; font-size: 13px; flex-shrink:0;" title="Rename part">✏️</button>
+                                <button onclick="duplicateSubLayer(${shape.id}, ${subId})" style="background:none; border:none; cursor:pointer; padding:0 2px; font-size: 13px; flex-shrink:0;" title="Duplicate part">📋</button>
+                                <button onclick="deleteSubLayer(${shape.id}, ${subId})" style="background:none; border:none; cursor:pointer; padding:0 2px; font-size: 13px; flex-shrink:0;" title="Delete part">🗑️</button>
+                                <input type="color" class="sublayer-color-picker" value="${layerColor}" oninput="changeSubLayerColor(${shape.id}, ${subId}, this.value)" onchange="changeSubLayerColor(${shape.id}, ${subId}, this.value)" title="Change part color">
                             </div>
                         `;
                     });
@@ -4107,7 +4409,8 @@
 
                 itemDiv.innerHTML = `
                     <div class="saved-item-header">
-                        <span>${shape.name}</span>
+                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 6px;">${shape.name}</span>
+                        ${buildOrderButtonsHtml(`moveShapeOrder(${shape.id}`, shapeIndex, savedShapesData.length, 'layer')}
                     </div>
                     ${subLayersHtml}
                     <div class="shape-controls">
@@ -4216,7 +4519,15 @@
             }
             dupLayer.feature = { type: 'Feature', properties: srcProps };
 
+            syncShapeFeatureOrder(shape, 'front');
+            const srcIdx = shape.featureOrder.indexOf(layerId);
+            L.stamp(dupLayer);
             shape.layerGroup.addLayer(dupLayer);
+            if (srcIdx !== -1) {
+                shape.featureOrder.splice(srcIdx, 0, dupLayer._leaflet_id);
+            }
+            syncShapeFeatureOrder(shape, 'front');
+            applyVectorDrawOrder();
             renderSavedList();
         };
 
@@ -4230,10 +4541,12 @@
             if (layer) {
                 removeLayerFromGroup(shape.layerGroup, layer);
                 map.removeLayer(layer);
+                syncShapeFeatureOrder(shape);
                 
                 if (getAllLeafLayers(shape.layerGroup).length === 0) {
                     savedShapesData.splice(shapeIndex, 1);
                 }
+                applyVectorDrawOrder();
                 renderSavedList();
             }
         };
@@ -4288,9 +4601,13 @@
             });
 
             // Add back to the layer group
+            shape.featureOrder = [];
             originalLayer.eachLayer(layer => {
                 shape.layerGroup.addLayer(layer);
             });
+            syncShapeFeatureOrder(shape, 'import');
+            applyVectorDrawOrder();
+            renderSavedList();
 
             // Pan back to it
             map.fitBounds(shape.layerGroup.getBounds(), { padding: [50, 50] });
@@ -4308,12 +4625,36 @@
             }
         };
 
+        function buildShapeFeatureCollection(shape, extraProps = null) {
+            // Export features in painters' order (back-to-front) so GeoJSON viewers and re-imports preserve draw order
+            const leafLayers = getOrderedLeafLayers(shape).slice().reverse();
+            const features = leafLayers.map(layer => {
+                const f = layer.toGeoJSON();
+                if (!f.properties) f.properties = {};
+                if (layer.feature && layer.feature.properties) {
+                    Object.assign(f.properties, layer.feature.properties);
+                }
+                const color = (layer.options && layer.options.color) || f.properties.stroke || shape.color;
+                f.properties.stroke = color;
+                f.properties.fill = color;
+                return f;
+            });
+            const fc = {
+                type: "FeatureCollection",
+                features: features
+            };
+            if (extraProps) fc.properties = extraProps;
+            return fc;
+        }
+
         // 10. Duplicate Feature Logic
         window.duplicateShape = function(id) {
-            const shape = savedShapesData.find(s => s.id === id);
+            const shapeIndex = savedShapesData.findIndex(s => s.id === id);
+            if (shapeIndex === -1) return;
+            const shape = savedShapesData[shapeIndex];
             if (!shape || !shape.layerGroup) return;
 
-            const currentGeoJson = shape.layerGroup.toGeoJSON();
+            const currentGeoJson = buildShapeFeatureCollection(shape);
             const newName = shape.name + ' (Copy)';
 
             const newGroup = L.geoJSON(currentGeoJson, {
@@ -4323,13 +4664,17 @@
                 }
             }).addTo(map);
 
-            savedShapesData.push({
+            const dupShape = {
                 id: (window.forceDropdownTarget = Date.now()),
                 name: newName,
                 color: shape.color,
                 layerGroup: newGroup,
-                originalGeoJson: JSON.parse(JSON.stringify(currentGeoJson))
-            });
+                originalGeoJson: JSON.parse(JSON.stringify(currentGeoJson)),
+                featureOrder: []
+            };
+            syncShapeFeatureOrder(dupShape, 'import');
+            savedShapesData.splice(shapeIndex, 0, dupShape);
+            applyVectorDrawOrder();
 
             renderSavedList();
         };
@@ -4394,27 +4739,10 @@
                 serializedBasemaps.push(serialized);
             }
 
-            const leafLayers = getAllLeafLayers(shape.layerGroup);
-            const features = leafLayers.map(layer => {
-                const f = layer.toGeoJSON();
-                if (!f.properties) f.properties = {};
-                if (layer.feature && layer.feature.properties) {
-                    Object.assign(f.properties, layer.feature.properties);
-                }
-                const color = (layer.options && layer.options.color) || f.properties.stroke || shape.color;
-                f.properties.stroke = color;
-                f.properties.fill = color;
-                return f;
+            const latestGeoJson = buildShapeFeatureCollection(shape, {
+                name: shape.name,
+                basemaps: serializedBasemaps
             });
-
-            const latestGeoJson = {
-                type: "FeatureCollection",
-                features: features,
-                properties: {
-                    name: shape.name,
-                    basemaps: serializedBasemaps
-                }
-            };
             
             let fileContent = '';
             let mimeType = '';
