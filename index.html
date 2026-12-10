@@ -195,6 +195,34 @@
             background: none;
         }
 
+        /* Crisp compact vertex visualization in Edit Geometry mode (Draw tools keep big vertices) */
+        .pm-compact-edit-vertices .leaflet-marker-icon.marker-icon:not(.marker-icon-middle) {
+            width: 9px !important;
+            height: 9px !important;
+            margin-left: -4.5px !important;
+            margin-top: -4.5px !important;
+            border-radius: 50% !important;
+            background: #ffffff !important;
+            border: 2px solid #1e293b !important;
+            box-shadow: 0 0 2px rgba(0, 0, 0, 0.4);
+            box-sizing: border-box !important;
+        }
+        .pm-compact-edit-vertices .leaflet-marker-icon.marker-icon:not(.marker-icon-middle):hover {
+            border-color: #ef4444 !important;
+            box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.45);
+        }
+        .pm-compact-edit-vertices .leaflet-marker-icon.marker-icon-middle {
+            width: 7px !important;
+            height: 7px !important;
+            margin-left: -3.5px !important;
+            margin-top: -3.5px !important;
+            border-radius: 50% !important;
+            background: rgba(255, 255, 255, 0.85) !important;
+            border: 1.5px solid #475569 !important;
+            opacity: 0.78 !important;
+            box-sizing: border-box !important;
+        }
+
         /* Make Geoman Toolbar Larger */
         .leaflet-pm-toolbar {
             transform: scale(1.3);
@@ -209,7 +237,7 @@
     <div id="control-panel">
         <div class="panel-title" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
             <span>Shapeshifter</span>
-            <button id="toggle-panel-btn" style="padding: 2px 8px; font-size: 16px; background: none; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer;" title="Minimize Panel">-</button>
+            <button id="toggle-panel-btn" style="padding: 2px 8px; font-size: 16px; background: none; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer;" title="Minimize panel">-</button>
         </div>
         <div id="panel-content" style="margin-top: 15px;">
         <div class="panel-section">
@@ -383,13 +411,13 @@
         <div class="panel-section">
             <span class="panel-heading">Import shape</span>
             <input type="file" id="file-import" accept=".geojson,.json,.gpx,.kml,.kmz,.dxf" style="display: none;" />
-            <button id="import-btn" class="btn-full btn-import">Upload File</button>
+            <button id="import-btn" class="btn-full btn-import">Upload file</button>
         </div>
 
         <div class="panel-section">
             <span class="panel-heading">Image georeferencing</span>
             <input type="file" id="image-georef-import" accept="image/png, image/jpeg, image/jpg" style="display: none;" />
-            <button id="import-image-georef-btn" class="btn-full btn-import" style="padding:8px; font-size:14px; margin-top:5px; background-color: #008f51;">Upload Image for Alignment</button>
+            <button id="import-image-georef-btn" class="btn-full btn-import" style="padding:8px; font-size:14px; margin-top:5px; background-color: #008f51;">Upload image for alignment</button>
         </div>
 
         <div id="custom-basemaps-list" style="margin-bottom: 15px;">
@@ -401,16 +429,16 @@
             <summary class="panel-heading" style="cursor:pointer; margin-bottom: 0;">Add basemaps (WMS/REST/GeoTIFF)</summary>
             
             <div style="margin-top: 10px;">
-                <strong>From WMS/Tile Server:</strong>
-                <input type="text" id="custom-layer-url" placeholder="URL (e.g. WMS, WMTS, Tile, or REST Server)" style="width:100%; margin-top:5px; margin-bottom:5px; padding:8px; box-sizing:border-box; border: 1px solid #ccc; border-radius: 4px;">
-                <input type="text" id="custom-layer-name" placeholder="Layer Name or Filter (optional - leave blank to browse layers)" style="width:100%; margin-bottom:5px; padding:8px; box-sizing:border-box; border: 1px solid #ccc; border-radius: 4px;">
-                <button id="add-custom-layer-btn" class="btn-full btn-import" style="padding:8px; font-size:14px; margin-bottom:10px;">Add Server Layer</button>
+                <strong>From WMS/tile server:</strong>
+                <input type="text" id="custom-layer-url" placeholder="URL (e.g. WMS, WMTS, tile, or REST server)" style="width:100%; margin-top:5px; margin-bottom:5px; padding:8px; box-sizing:border-box; border: 1px solid #ccc; border-radius: 4px;">
+                <input type="text" id="custom-layer-name" placeholder="Layer name or filter (optional - leave blank to browse layers)" style="width:100%; margin-bottom:5px; padding:8px; box-sizing:border-box; border: 1px solid #ccc; border-radius: 4px;">
+                <button id="add-custom-layer-btn" class="btn-full btn-import" style="padding:8px; font-size:14px; margin-bottom:10px;">Add server layer</button>
             </div>
 
             <hr style="border: 0; border-top: 1px solid #ccc; margin: 10px 0;">
 
             <div>
-                <strong>From Local GeoTIFF:</strong>
+                <strong>From local GeoTIFF:</strong>
                 <input type="file" id="geotiff-import" accept=".tif,.tiff" style="display: none;" />
                 <button id="import-geotiff-btn" class="btn-full btn-import" style="padding:8px; font-size:14px; margin-top:5px;">Upload GeoTIFF</button>
             </div>
@@ -2166,7 +2194,7 @@
                                    style="flex-grow: 1; border: 1px solid #ccc; border-radius: 3px; padding: 4px; font-size: 12px; margin-right: 5px;" 
                                    title="Rename layer">
                             ${isGeoreferenced ? `
-                                <button onclick="toggleLockBasemap(${index})" style="background: ${isSelected ? '#d4edda' : '#f8f9fa'}; color: #333; border: 1px solid #ccc; border-radius: 3px; padding: 4px 8px; margin-right: 5px; cursor: pointer; font-size: 12px;" title="${isSelected ? 'Finish Editing' : 'Edit Placement'}">${isSelected ? '✅ Done' : '✏️ Edit'}</button>
+                                <button onclick="toggleLockBasemap(${index})" style="background: ${isSelected ? '#d4edda' : '#f8f9fa'}; color: #333; border: 1px solid #ccc; border-radius: 3px; padding: 4px 8px; margin-right: 5px; cursor: pointer; font-size: 12px;" title="${isSelected ? 'Finish editing' : 'Edit placement'}">${isSelected ? '✅ Done' : '✏️ Edit'}</button>
                                 <button onclick="exportGeoTIFF(${index})" style="background: #0056b3; color: white; border: none; border-radius: 3px; padding: 4px 8px; margin-right: 5px; cursor: pointer; font-size: 12px;" title="Export as GeoTIFF">TIFF</button>
                                 <button onclick="exportBasemapKMZ(${index})" style="background: #28a745; color: white; border: none; border-radius: 3px; padding: 4px 8px; margin-right: 5px; cursor: pointer; font-size: 12px;" title="Export as KMZ">KMZ</button>
                             ` : ''}
@@ -2571,6 +2599,48 @@
             e.target.value = '';
         });
 
+        // Sentence-case Geoman toolbar/action tooltips (merge safely into existing translations)
+        if (map.pm && typeof map.pm.setLang === 'function') {
+            const baseEn = (L.PM && L.PM.Translations && L.PM.Translations.en) || {};
+            map.pm.setLang('en', {
+                tooltips: Object.assign({}, baseEn.tooltips || {}, {
+                    placeMarker: 'Click to place marker',
+                    firstVertex: 'Click to place first vertex',
+                    continueLine: 'Click to continue drawing',
+                    finishLine: 'Click any existing marker to finish',
+                    finishPoly: 'Click first marker to close this shape',
+                    finishRect: 'Click to finish',
+                    startCircle: 'Click to place circle center',
+                    finishCircle: 'Click to finish circle',
+                    placeCircleMarker: 'Click to place circle marker',
+                    placeText: 'Click to place text'
+                }),
+                actions: Object.assign({}, baseEn.actions || {}, {
+                    finish: 'Finish',
+                    cancel: 'Cancel',
+                    removeLastVertex: 'Delete last vertex'
+                }),
+                buttonTitles: Object.assign({}, baseEn.buttonTitles || {}, {
+                    drawMarkerButton: 'Draw marker',
+                    drawPolyButton: 'Draw polygon',
+                    drawLineButton: 'Draw polyline',
+                    drawCircleButton: 'Draw circle',
+                    drawRectButton: 'Draw rectangle',
+                    editButton: 'Edit layers',
+                    dragButton: 'Drag layers',
+                    cutButton: 'Cut layers',
+                    deleteButton: 'Remove layers',
+                    drawCircleMarkerButton: 'Draw circle marker',
+                    snappingButton: 'Snap dragged marker to other layers and vertices',
+                    pinningButton: 'Pin shared vertices together',
+                    rotateButton: 'Rotate layers',
+                    drawTextButton: 'Draw text',
+                    scaleButton: 'Scale layers'
+                }),
+                modals: baseEn.modals || {}
+            }, 'en');
+        }
+
         // 2. Configure Geoman Toolbar
         map.pm.addControls({
             position: 'topleft',
@@ -2597,7 +2667,7 @@
                 const btnContainer = L.DomUtil.create('div', 'button-container', lastToolbar);
                 const a = L.DomUtil.create('a', 'leaflet-buttons-control-button', btnContainer);
                 a.href = '#';
-                a.title = 'Draw Rectangle';
+                a.title = 'Draw rectangle';
                 
                 const icon = L.DomUtil.create('div', 'control-icon', a);
                 // Explicitly set the icon so it isn't lost if CSS scoping fails
@@ -2751,12 +2821,17 @@
                     return null;
                 }
 
-                function getAllEditablePolylines() {
+                function getEditableVectorLayers(includePolygons = true) {
                     const results = [];
                     const seen = new Set();
                     const addFrom = (group) => {
+                        if (!group) return;
                         getAllLeafLayers(group).forEach(l => {
-                            if (isEditablePolyline(l) && !seen.has(l)) {
+                            if (!l || (l.options && l.options.pmIgnore) || seen.has(l)) return;
+                            const isPoly = l instanceof L.Polygon;
+                            const isLine = l instanceof L.Polyline;
+                            const isMark = (l instanceof L.Marker) && !isLine;
+                            if (includePolygons ? (isPoly || isLine || isMark) : (isLine && !isPoly)) {
                                 seen.add(l);
                                 results.push(l);
                             }
@@ -2765,6 +2840,333 @@
                     addFrom(activeDrawnLayers);
                     savedShapesData.forEach(s => addFrom(s.layerGroup));
                     return results;
+                }
+
+                function getAllEditablePolylines() {
+                    return getEditableVectorLayers(false);
+                }
+
+                function forEachLayerLatLngPath(layer, cb) {
+                    if (!layer) return;
+                    if (typeof layer.getLatLng === 'function' && typeof layer.getLatLngs !== 'function') {
+                        cb(null, true, layer.getLatLng());
+                        return;
+                    }
+                    if (typeof layer.getLatLngs !== 'function') return;
+                    const isPolygon = layer instanceof L.Polygon;
+                    const walk = (arr) => {
+                        if (!Array.isArray(arr) || arr.length === 0) return;
+                        if (arr[0] && arr[0].lat !== undefined) {
+                            cb(arr, isPolygon, null);
+                        } else {
+                            arr.forEach(walk);
+                        }
+                    };
+                    walk(layer.getLatLngs());
+                }
+
+                function findClosestVertexHit(clickLatLng, layers, maxPx = 20) {
+                    const clickPt = map.latLngToContainerPoint(clickLatLng);
+                    const paddedBounds = map.getBounds().pad(0.25);
+                    let best = null;
+                    for (const layer of layers) {
+                        if (typeof layer.getBounds === 'function') {
+                            try {
+                                if (!paddedBounds.intersects(layer.getBounds())) continue;
+                            } catch (e) {}
+                        }
+                        forEachLayerLatLngPath(layer, (pts, isPolygon, singleLatLng) => {
+                            if (singleLatLng) {
+                                const pt = map.latLngToContainerPoint(singleLatLng);
+                                const dist = clickPt.distanceTo(pt);
+                                if (dist <= maxPx && (!best || dist < best.dist)) {
+                                    best = {
+                                        layer,
+                                        pts: null,
+                                        isPolygon: false,
+                                        isMarker: true,
+                                        index: 0,
+                                        latlng: L.latLng(singleLatLng.lat, singleLatLng.lng),
+                                        dist
+                                    };
+                                }
+                                return;
+                            }
+                            for (let i = 0; i < pts.length; i++) {
+                                const v = pts[i];
+                                const pt = map.latLngToContainerPoint(v);
+                                const dist = clickPt.distanceTo(pt);
+                                if (dist <= maxPx && (!best || dist < best.dist)) {
+                                    best = {
+                                        layer,
+                                        pts,
+                                        isPolygon,
+                                        isMarker: false,
+                                        index: i,
+                                        latlng: L.latLng(v.lat, v.lng),
+                                        dist
+                                    };
+                                }
+                            }
+                        });
+                    }
+                    return best;
+                }
+
+                function getLayerPathAddress(layer, targetPts) {
+                    if (!layer || !targetPts || typeof layer.getLatLngs !== 'function') return [];
+                    const root = layer.getLatLngs();
+                    if (root === targetPts) return [];
+                    const find = (arr, addr) => {
+                        if (!Array.isArray(arr)) return null;
+                        if (arr === targetPts) return addr;
+                        for (let i = 0; i < arr.length; i++) {
+                            if (Array.isArray(arr[i])) {
+                                const found = find(arr[i], addr.concat(i));
+                                if (found) return found;
+                            }
+                        }
+                        return null;
+                    };
+                    return find(root, []) || [];
+                }
+
+                function resolveLayerPathByAddress(layer, pathAddress) {
+                    if (!layer || typeof layer.getLatLngs !== 'function') return null;
+                    let cur = layer.getLatLngs();
+                    if (!Array.isArray(pathAddress)) return cur;
+                    for (const idx of pathAddress) {
+                        if (!Array.isArray(cur) || !cur[idx]) return null;
+                        cur = cur[idx];
+                    }
+                    return cur;
+                }
+
+                function updateVertexRefLatLng(ref, newLatLng) {
+                    if (!ref || !ref.layer) return;
+                    const updated = L.latLng(newLatLng.lat, newLatLng.lng);
+                    if (ref.isMarker && typeof ref.layer.setLatLng === 'function') {
+                        ref.layer.setLatLng(updated);
+                        ref.latlng = updated;
+                        return;
+                    }
+                    if (!ref.pts || ref.index < 0 || ref.index >= ref.pts.length) return;
+                    const oldFirst = ref.pts[0];
+                    const oldLast = ref.pts[ref.pts.length - 1];
+                    const wasClosedPolyline = !ref.isPolygon && ref.pts.length >= 3 &&
+                        Math.abs(oldFirst.lat - oldLast.lat) < 1e-7 &&
+                        Math.abs(oldFirst.lng - oldLast.lng) < 1e-7;
+
+                    ref.pts[ref.index] = updated;
+                    if (wasClosedPolyline) {
+                        if (ref.index === 0) ref.pts[ref.pts.length - 1] = L.latLng(updated.lat, updated.lng);
+                        else if (ref.index === ref.pts.length - 1) ref.pts[0] = L.latLng(updated.lat, updated.lng);
+                    }
+                    ref.latlng = updated;
+                }
+
+                function computeParallelAlignedPoints(p1, p2, q1, q2) {
+                    const rx = p2.x - p1.x;
+                    const ry = p2.y - p1.y;
+                    const rLen = Math.hypot(rx, ry);
+                    if (rLen < 1e-6) return null;
+
+                    const qx = q2.x - q1.x;
+                    const qy = q2.y - q1.y;
+                    const qLen = Math.hypot(qx, qy);
+                    if (qLen < 1e-6) return null;
+
+                    let ux = rx / rLen;
+                    let uy = ry / rLen;
+                    // Keep acute orientation (<= 90 deg rotation) so Q1 and Q2 do not flip ends
+                    if (ux * qx + uy * qy < 0) {
+                        ux = -ux;
+                        uy = -uy;
+                    }
+
+                    const mx = (q1.x + q2.x) / 2;
+                    const my = (q1.y + q2.y) / 2;
+                    const half = qLen / 2;
+                    return {
+                        q1: { x: mx - ux * half, y: my - uy * half },
+                        q2: { x: mx + ux * half, y: my + uy * half }
+                    };
+                }
+
+                function extractVertexRunIndices(pts, isPolygon, startIdx, endIdx, flipClosed = false) {
+                    if (!Array.isArray(pts) || pts.length < 2) return { indices: [], isClosed: false };
+                    const closedPoly = !isPolygon && isClosedRing(pts);
+                    const isClosed = isPolygon || closedPoly;
+                    if (isClosed) {
+                        const ringLen = isPolygon ? pts.length : pts.length - 1;
+                        if (ringLen < 2) return { indices: [], isClosed: true };
+                        const s = ((startIdx % ringLen) + ringLen) % ringLen;
+                        const e = ((endIdx % ringLen) + ringLen) % ringLen;
+                        if (s === e) return { indices: [s], isClosed: true };
+                        const fwd = [];
+                        for (let k = s; ; k = (k + 1) % ringLen) {
+                            fwd.push(k);
+                            if (k === e) break;
+                        }
+                        const bwd = [];
+                        for (let k = s; ; k = (k - 1 + ringLen) % ringLen) {
+                            bwd.push(k);
+                            if (k === e) break;
+                        }
+                        const pickFwd = flipClosed ? (fwd.length > bwd.length) : (fwd.length <= bwd.length);
+                        return { indices: pickFwd ? fwd : bwd, isClosed: true };
+                    }
+                    const indices = [];
+                    const step = startIdx <= endIdx ? 1 : -1;
+                    for (let i = startIdx; ; i += step) {
+                        indices.push(i);
+                        if (i === endIdx) break;
+                    }
+                    return { indices, isClosed: false };
+                }
+
+                function computeCurveOffsetPoints(projPts, offsetDist) {
+                    const n = projPts.length;
+                    if (n === 0) return [];
+                    if (n === 1) return [{ x: projPts[0].x, y: projPts[0].y }];
+
+                    const segNormals = [];
+                    for (let k = 0; k < n - 1; k++) {
+                        const dx = projPts[k + 1].x - projPts[k].x;
+                        const dy = projPts[k + 1].y - projPts[k].y;
+                        const len = Math.hypot(dx, dy);
+                        segNormals.push(len > 1e-9 ? { x: -dy / len, y: dx / len } : { x: 0, y: 0 });
+                    }
+
+                    const out = [];
+                    for (let i = 0; i < n; i++) {
+                        let nx = 0, ny = 0;
+                        if (i === 0) {
+                            nx = segNormals[0].x;
+                            ny = segNormals[0].y;
+                        } else if (i === n - 1) {
+                            nx = segNormals[n - 2].x;
+                            ny = segNormals[n - 2].y;
+                        } else {
+                            const nPrev = segNormals[i - 1];
+                            const nNext = segNormals[i];
+                            const sx = nPrev.x + nNext.x;
+                            const sy = nPrev.y + nNext.y;
+                            const sLen = Math.hypot(sx, sy);
+                            if (sLen < 1e-6) {
+                                nx = nNext.x;
+                                ny = nNext.y;
+                            } else {
+                                const bx = sx / sLen;
+                                const by = sy / sLen;
+                                const dot = bx * nNext.x + by * nNext.y;
+                                const miter = dot > 0.25 ? Math.min(2.5, 1 / dot) : 2.5;
+                                nx = bx * miter;
+                                ny = by * miter;
+                            }
+                        }
+                        out.push({
+                            x: projPts[i].x + offsetDist * nx,
+                            y: projPts[i].y + offsetDist * ny
+                        });
+                    }
+                    return out;
+                }
+
+                function resamplePolylineByCount(pts, targetCount) {
+                    const n = pts.length;
+                    if (n === 0 || targetCount <= 0) return [];
+                    if (n === 1 || targetCount === 1) {
+                        return Array.from({ length: targetCount }, () => ({ x: pts[0].x, y: pts[0].y }));
+                    }
+                    if (n === targetCount) {
+                        return pts.map(p => ({ x: p.x, y: p.y }));
+                    }
+
+                    const cum = [0];
+                    for (let i = 1; i < n; i++) {
+                        cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+                    }
+                    const totalLen = cum[n - 1];
+                    if (totalLen < 1e-9) {
+                        return Array.from({ length: targetCount }, () => ({ x: pts[0].x, y: pts[0].y }));
+                    }
+
+                    const res = [];
+                    let seg = 0;
+                    for (let j = 0; j < targetCount; j++) {
+                        if (j === 0) {
+                            res.push({ x: pts[0].x, y: pts[0].y });
+                            continue;
+                        }
+                        if (j === targetCount - 1) {
+                            res.push({ x: pts[n - 1].x, y: pts[n - 1].y });
+                            continue;
+                        }
+                        const targetDist = (j / (targetCount - 1)) * totalLen;
+                        while (seg < n - 2 && cum[seg + 1] < targetDist) seg++;
+                        const segLen = cum[seg + 1] - cum[seg];
+                        const t = segLen > 1e-9 ? (targetDist - cum[seg]) / segLen : 0;
+                        res.push({
+                            x: pts[seg].x + t * (pts[seg + 1].x - pts[seg].x),
+                            y: pts[seg].y + t * (pts[seg + 1].y - pts[seg].y)
+                        });
+                    }
+                    return res;
+                }
+
+                function inferCurveOffsetBaseline(refProjPts, targetProjPts) {
+                    let refArcLen = 0;
+                    for (let i = 1; i < refProjPts.length; i++) {
+                        refArcLen += Math.hypot(refProjPts[i].x - refProjPts[i - 1].x, refProjPts[i].y - refProjPts[i - 1].y);
+                    }
+                    let sumSigned = 0;
+                    let count = 0;
+                    for (const tp of targetProjPts) {
+                        let bestDistSq = Infinity;
+                        let bestSigned = 0;
+                        for (let k = 0; k < refProjPts.length - 1; k++) {
+                            const a = refProjPts[k];
+                            const b = refProjPts[k + 1];
+                            const abx = b.x - a.x;
+                            const aby = b.y - a.y;
+                            const abLenSq = abx * abx + aby * aby;
+                            if (abLenSq < 1e-9) continue;
+                            const t = Math.max(0, Math.min(1, ((tp.x - a.x) * abx + (tp.y - a.y) * aby) / abLenSq));
+                            const px = a.x + t * abx;
+                            const py = a.y + t * aby;
+                            const dx = tp.x - px;
+                            const dy = tp.y - py;
+                            const dSq = dx * dx + dy * dy;
+                            if (dSq < bestDistSq) {
+                                bestDistSq = dSq;
+                                const abLen = Math.sqrt(abLenSq);
+                                const nx = -aby / abLen;
+                                const ny = abx / abLen;
+                                bestSigned = dx * nx + dy * ny;
+                            }
+                        }
+                        if (bestDistSq < Infinity) {
+                            sumSigned += bestSigned;
+                            count++;
+                        }
+                    }
+                    const avgSignedDist = count > 0 ? (sumSigned / count) : 20;
+                    const maxAbsOffset = Math.max(Math.abs(avgSignedDist) * 3.5, refArcLen * 0.65, 80);
+                    const initSliderVal = Math.max(-95, Math.min(95, (avgSignedDist / maxAbsOffset) * 100));
+                    return { avgSignedDist, maxAbsOffset, initSliderVal };
+                }
+
+                function computeMatchedOffsetCurve(refProjPts, targetOrigProjPts, offsetDist) {
+                    const offsetPts = computeCurveOffsetPoints(refProjPts, offsetDist);
+                    const rFirst = refProjPts[0];
+                    const rLast = refProjPts[refProjPts.length - 1];
+                    const tFirst = targetOrigProjPts[0];
+                    const tLast = targetOrigProjPts[targetOrigProjPts.length - 1];
+                    const dSame = Math.hypot(rFirst.x - tFirst.x, rFirst.y - tFirst.y) + Math.hypot(rLast.x - tLast.x, rLast.y - tLast.y);
+                    const dOpp = Math.hypot(rFirst.x - tLast.x, rFirst.y - tLast.y) + Math.hypot(rLast.x - tFirst.x, rLast.y - tFirst.y);
+                    const oriented = dOpp < dSame ? offsetPts.slice().reverse() : offsetPts;
+                    return resamplePolylineByCount(oriented, targetOrigProjPts.length);
                 }
 
                 function clonePolylineWithProps(pts, sourceLayer, nameOverride = null) {
@@ -2864,32 +3266,359 @@
                     try { if (map.pm.globalRotateModeEnabled()) map.pm.disableGlobalRotateMode(); } catch (e) {}
                 }
 
+                // Dedicated high-zIndex canvas overlay so vertex points & selection highlights always render on top of shapes and images
+                const toolOverlayPane = map.getPane('toolOverlayPane') || map.createPane('toolOverlayPane');
+                toolOverlayPane.style.zIndex = 650;
+                toolOverlayPane.style.pointerEvents = 'none';
+
+                const toolPromptEl = document.createElement('div');
+                toolPromptEl.id = 'tool-prompt-banner';
+                toolPromptEl.style.cssText = 'position:absolute; top:14px; left:50%; transform:translateX(-50%); z-index:1000; display:none; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; background:rgba(24,32,44,0.92); color:#fff; padding:7px 12px; border-radius:8px; font-size:13px; font-weight:600; box-shadow:0 3px 12px rgba(0,0,0,0.35); pointer-events:auto; max-width:90vw;';
+                const toolPromptText = document.createElement('span');
+                const toolPromptSliderWrap = document.createElement('div');
+                toolPromptSliderWrap.style.cssText = 'display:none; align-items:center; gap:6px;';
+                const toolPromptSliderLabel = document.createElement('span');
+                toolPromptSliderLabel.textContent = 'Offset:';
+                toolPromptSliderLabel.style.fontSize = '12px';
+                const toolPromptSlider = document.createElement('input');
+                toolPromptSlider.type = 'range';
+                toolPromptSlider.min = '-100';
+                toolPromptSlider.max = '100';
+                toolPromptSlider.step = '0.5';
+                toolPromptSlider.value = '0';
+                toolPromptSlider.style.cssText = 'width:140px; cursor:pointer;';
+                toolPromptSliderWrap.appendChild(toolPromptSliderLabel);
+                toolPromptSliderWrap.appendChild(toolPromptSlider);
+                const toolPromptFlipRefBtn = document.createElement('button');
+                toolPromptFlipRefBtn.textContent = 'Flip ref';
+                toolPromptFlipRefBtn.style.cssText = 'padding:3px 7px; font-size:12px; background:#334155; color:#fff; border:none; border-radius:4px; cursor:pointer; display:none;';
+                const toolPromptFlipTargetBtn = document.createElement('button');
+                toolPromptFlipTargetBtn.textContent = 'Flip target';
+                toolPromptFlipTargetBtn.style.cssText = 'padding:3px 7px; font-size:12px; background:#334155; color:#fff; border:none; border-radius:4px; cursor:pointer; display:none;';
+                const toolPromptApplyBtn = document.createElement('button');
+                toolPromptApplyBtn.textContent = 'Apply';
+                toolPromptApplyBtn.style.cssText = 'padding:3px 8px; font-size:12px; background:#16a34a; color:#fff; border:none; border-radius:4px; cursor:pointer; display:none;';
+                const toolPromptResetBtn = document.createElement('button');
+                toolPromptResetBtn.textContent = 'Reset';
+                toolPromptResetBtn.style.cssText = 'padding:3px 8px; font-size:12px; background:#475569; color:#fff; border:none; border-radius:4px; cursor:pointer; display:none;';
+                const toolPromptCancelBtn = document.createElement('button');
+                toolPromptCancelBtn.textContent = 'Cancel';
+                toolPromptCancelBtn.style.cssText = 'padding:3px 8px; font-size:12px; background:#dc2626; color:#fff; border:none; border-radius:4px; cursor:pointer;';
+                toolPromptEl.appendChild(toolPromptText);
+                toolPromptEl.appendChild(toolPromptSliderWrap);
+                toolPromptEl.appendChild(toolPromptFlipRefBtn);
+                toolPromptEl.appendChild(toolPromptFlipTargetBtn);
+                toolPromptEl.appendChild(toolPromptApplyBtn);
+                toolPromptEl.appendChild(toolPromptResetBtn);
+                toolPromptEl.appendChild(toolPromptCancelBtn);
+                map.getContainer().appendChild(toolPromptEl);
+                L.DomEvent.disableClickPropagation(toolPromptEl);
+                L.DomEvent.disableScrollPropagation(toolPromptEl);
+
+                function showToolPrompt(text, onCancel, onReset = null, extra = null) {
+                    toolPromptText.textContent = text;
+                    toolPromptCancelBtn.onclick = onCancel || null;
+                    if (onReset) {
+                        toolPromptResetBtn.style.display = 'inline-block';
+                        toolPromptResetBtn.onclick = onReset;
+                    } else {
+                        toolPromptResetBtn.style.display = 'none';
+                        toolPromptResetBtn.onclick = null;
+                    }
+
+                    if (extra && extra.onSliderInput) {
+                        toolPromptSliderWrap.style.display = 'inline-flex';
+                        toolPromptSlider.value = String(extra.sliderValue !== undefined ? extra.sliderValue : 0);
+                        toolPromptSlider.oninput = () => extra.onSliderInput(parseFloat(toolPromptSlider.value));
+                    } else {
+                        toolPromptSliderWrap.style.display = 'none';
+                        toolPromptSlider.oninput = null;
+                    }
+
+                    if (extra && extra.onFlipRef) {
+                        toolPromptFlipRefBtn.style.display = 'inline-block';
+                        toolPromptFlipRefBtn.onclick = extra.onFlipRef;
+                    } else {
+                        toolPromptFlipRefBtn.style.display = 'none';
+                        toolPromptFlipRefBtn.onclick = null;
+                    }
+
+                    if (extra && extra.onFlipTarget) {
+                        toolPromptFlipTargetBtn.style.display = 'inline-block';
+                        toolPromptFlipTargetBtn.onclick = extra.onFlipTarget;
+                    } else {
+                        toolPromptFlipTargetBtn.style.display = 'none';
+                        toolPromptFlipTargetBtn.onclick = null;
+                    }
+
+                    if (extra && extra.onApply) {
+                        toolPromptApplyBtn.style.display = 'inline-block';
+                        toolPromptApplyBtn.onclick = extra.onApply;
+                    } else {
+                        toolPromptApplyBtn.style.display = 'none';
+                        toolPromptApplyBtn.onclick = null;
+                    }
+
+                    toolPromptEl.style.display = 'flex';
+                }
+
+                function hideToolPrompt() {
+                    toolPromptEl.style.display = 'none';
+                    toolPromptSliderWrap.style.display = 'none';
+                    toolPromptFlipRefBtn.style.display = 'none';
+                    toolPromptFlipTargetBtn.style.display = 'none';
+                    toolPromptApplyBtn.style.display = 'none';
+                    toolPromptSlider.oninput = null;
+                    toolPromptFlipRefBtn.onclick = null;
+                    toolPromptFlipTargetBtn.onclick = null;
+                    toolPromptApplyBtn.onclick = null;
+                    toolPromptResetBtn.onclick = null;
+                    toolPromptCancelBtn.onclick = null;
+                }
+
+                const toolOverlay = {
+                    canvas: null,
+                    activeProvider: null,
+                    _rafPending: false,
+
+                    ensureCanvas: function() {
+                        if (!this.canvas) {
+                            this.canvas = document.createElement('canvas');
+                            this.canvas.className = 'leaflet-layer';
+                            this.canvas.style.position = 'absolute';
+                            this.canvas.style.top = '0';
+                            this.canvas.style.left = '0';
+                            this.canvas.style.pointerEvents = 'none';
+                            toolOverlayPane.appendChild(this.canvas);
+                        }
+                    },
+
+                    setProvider: function(provider) {
+                        const wasActive = !!this.activeProvider;
+                        this.activeProvider = provider;
+                        if (provider) {
+                            this.ensureCanvas();
+                            this.canvas.style.display = 'block';
+                            if (!wasActive) {
+                                map.on('move zoom viewreset resize zoomend moveend', this.scheduleRedraw, this);
+                            }
+                            this.redrawNow();
+                        } else {
+                            if (wasActive) {
+                                map.off('move zoom viewreset resize zoomend moveend', this.scheduleRedraw, this);
+                            }
+                            if (this.canvas) {
+                                this.canvas.style.display = 'none';
+                            }
+                        }
+                    },
+
+                    scheduleRedraw: function() {
+                        if (!this.activeProvider || this._rafPending) return;
+                        this._rafPending = true;
+                        requestAnimationFrame(() => {
+                            this._rafPending = false;
+                            this.redrawNow();
+                        });
+                    },
+
+                    redrawNow: function() {
+                        if (!this.activeProvider || !this.canvas) return;
+                        const size = map.getSize();
+                        const dpr = window.devicePixelRatio || 1;
+                        if (this.canvas.width !== Math.round(size.x * dpr) || this.canvas.height !== Math.round(size.y * dpr)) {
+                            this.canvas.width = Math.round(size.x * dpr);
+                            this.canvas.height = Math.round(size.y * dpr);
+                            this.canvas.style.width = size.x + 'px';
+                            this.canvas.style.height = size.y + 'px';
+                        }
+                        const topLeft = map.containerPointToLayerPoint([0, 0]);
+                        L.DomUtil.setPosition(this.canvas, topLeft);
+
+                        const ctx = this.canvas.getContext('2d');
+                        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                        ctx.clearRect(0, 0, size.x, size.y);
+
+                        const spec = this.activeProvider();
+                        if (!spec) return;
+
+                        // 1. Optional highlighted polylines (e.g. Merge hovered / selected polyline)
+                        if (Array.isArray(spec.highlightLayers)) {
+                            for (const hl of spec.highlightLayers) {
+                                if (!hl || !hl.layer) continue;
+                                ctx.save();
+                                ctx.strokeStyle = hl.color || '#00d4ff';
+                                ctx.lineWidth = hl.weight || 8;
+                                ctx.globalAlpha = hl.opacity !== undefined ? hl.opacity : 0.75;
+                                ctx.lineCap = 'round';
+                                ctx.lineJoin = 'round';
+                                if (hl.dash) ctx.setLineDash(hl.dash);
+                                forEachLayerLatLngPath(hl.layer, (pts, isPoly) => {
+                                    if (!pts || pts.length < 2) return;
+                                    ctx.beginPath();
+                                    pts.forEach((ll, i) => {
+                                        const p = map.latLngToContainerPoint(ll);
+                                        if (i === 0) ctx.moveTo(p.x, p.y);
+                                        else ctx.lineTo(p.x, p.y);
+                                    });
+                                    if (isPoly) ctx.closePath();
+                                    ctx.stroke();
+                                });
+                                ctx.restore();
+                            }
+                        }
+
+                        // 2. Render vertices on all target polylines/shapes inside viewport
+                        if (Array.isArray(spec.layers)) {
+                            const paddedBounds = map.getBounds().pad(0.2);
+                            for (const layer of spec.layers) {
+                                if (typeof layer.getBounds === 'function') {
+                                    try {
+                                        if (!paddedBounds.intersects(layer.getBounds())) continue;
+                                    } catch (e) {}
+                                }
+                                const strokeCol = (layer.options && layer.options.color) || '#1f2937';
+                                forEachLayerLatLngPath(layer, (pts, _isPoly, singleLatLng) => {
+                                    if (singleLatLng) {
+                                        const p = map.latLngToContainerPoint(singleLatLng);
+                                        if (p.x >= -12 && p.y >= -12 && p.x <= size.x + 12 && p.y <= size.y + 12) {
+                                            ctx.beginPath();
+                                            ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+                                            ctx.fillStyle = '#ffffff';
+                                            ctx.fill();
+                                            ctx.lineWidth = 2;
+                                            ctx.strokeStyle = strokeCol;
+                                            ctx.stroke();
+                                        }
+                                        return;
+                                    }
+                                    let lastDrawnX = -9999;
+                                    let lastDrawnY = -9999;
+                                    for (let i = 0; i < pts.length; i++) {
+                                        const p = map.latLngToContainerPoint(pts[i]);
+                                        if (p.x < -12 || p.y < -12 || p.x > size.x + 12 || p.y > size.y + 12) continue;
+                                        const isEndpoint = (i === 0 || i === pts.length - 1);
+                                        if (!isEndpoint && Math.hypot(p.x - lastDrawnX, p.y - lastDrawnY) < 6) continue;
+                                        lastDrawnX = p.x;
+                                        lastDrawnY = p.y;
+                                        ctx.beginPath();
+                                        ctx.arc(p.x, p.y, isEndpoint ? 4.5 : 3.5, 0, Math.PI * 2);
+                                        ctx.fillStyle = '#ffffff';
+                                        ctx.fill();
+                                        ctx.lineWidth = 1.8;
+                                        ctx.strokeStyle = '#1e293b';
+                                        ctx.stroke();
+                                    }
+                                });
+                            }
+                        }
+
+                        // 3. Optional guide / preview lines & multi-point subpaths
+                        if (Array.isArray(spec.subPaths)) {
+                            for (const sp of spec.subPaths) {
+                                if (!sp || !Array.isArray(sp.points) || sp.points.length < 2) continue;
+                                ctx.save();
+                                ctx.beginPath();
+                                sp.points.forEach((ll, idx) => {
+                                    const p = map.latLngToContainerPoint(ll);
+                                    if (idx === 0) ctx.moveTo(p.x, p.y);
+                                    else ctx.lineTo(p.x, p.y);
+                                });
+                                ctx.strokeStyle = sp.color || '#00d4ff';
+                                ctx.lineWidth = sp.weight || 4;
+                                ctx.globalAlpha = sp.opacity !== undefined ? sp.opacity : 0.9;
+                                ctx.lineCap = 'round';
+                                ctx.lineJoin = 'round';
+                                if (sp.dash) ctx.setLineDash(sp.dash);
+                                ctx.stroke();
+                                ctx.restore();
+                            }
+                        }
+
+                        if (Array.isArray(spec.lines)) {
+                            for (const ln of spec.lines) {
+                                if (!ln || !ln.a || !ln.b) continue;
+                                const pa = map.latLngToContainerPoint(ln.a);
+                                const pb = map.latLngToContainerPoint(ln.b);
+                                ctx.save();
+                                ctx.beginPath();
+                                ctx.moveTo(pa.x, pa.y);
+                                ctx.lineTo(pb.x, pb.y);
+                                ctx.strokeStyle = ln.color || '#00d4ff';
+                                ctx.lineWidth = ln.weight || 2.5;
+                                ctx.globalAlpha = ln.opacity !== undefined ? ln.opacity : 0.95;
+                                if (ln.dash) ctx.setLineDash(ln.dash);
+                                ctx.stroke();
+                                ctx.restore();
+                            }
+                        }
+
+                        // 4. Optional hover ring & labeled selected points
+                        if (Array.isArray(spec.markers)) {
+                            for (const mk of spec.markers) {
+                                if (!mk || !mk.latlng) continue;
+                                const p = map.latLngToContainerPoint(mk.latlng);
+                                ctx.save();
+                                ctx.beginPath();
+                                ctx.arc(p.x, p.y, mk.radius || 6, 0, Math.PI * 2);
+                                ctx.fillStyle = mk.fill || '#ffffff';
+                                ctx.fill();
+                                ctx.lineWidth = mk.weight || 2.5;
+                                ctx.strokeStyle = mk.color || '#ff2a00';
+                                ctx.stroke();
+                                if (mk.label) {
+                                    ctx.font = 'bold 11px sans-serif';
+                                    ctx.textAlign = 'center';
+                                    ctx.textBaseline = 'bottom';
+                                    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+                                    ctx.fillText(mk.label, p.x + 1, p.y - (mk.radius || 6) - 2);
+                                    ctx.fillStyle = '#ffffff';
+                                    ctx.fillText(mk.label, p.x, p.y - (mk.radius || 6) - 3);
+                                }
+                                ctx.restore();
+                            }
+                        }
+                    }
+                };
+
                 const splitSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>';
                 const mergeSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h5l3 6-3 6H4"/><path d="M20 12h-8"/><circle cx="12" cy="12" r="2.2" fill="#5B5B5B"/></svg>';
+                const parallelSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="18" x2="15" y2="4"/><circle cx="5" cy="18" r="1.8" fill="#5B5B5B"/><circle cx="15" cy="4" r="1.8" fill="#5B5B5B"/><line x1="10" y1="20" x2="20" y2="6"/><circle cx="10" cy="20" r="1.8" fill="#5B5B5B"/><circle cx="20" cy="6" r="1.8" fill="#5B5B5B"/></svg>';
+                const offsetSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19a12 12 0 0 1 12-12"/><path d="M10 19a7 7 0 0 1 7-7"/><circle cx="5" cy="19" r="1.5" fill="#5B5B5B"/><circle cx="17" cy="7" r="1.5" fill="#5B5B5B"/><circle cx="10" cy="19" r="1.5" fill="#5B5B5B"/><circle cx="17" cy="12" r="1.5" fill="#5B5B5B"/></svg>';
 
-                const splitBtn = createCustomToolbarButton('Split Polyline', splitSvg);
-                const mergeBtn = createCustomToolbarButton('Merge Polylines', mergeSvg);
+                const splitBtn = createCustomToolbarButton('Split polyline', splitSvg);
+                const mergeBtn = createCustomToolbarButton('Merge polylines', mergeSvg);
+                const parallelBtn = createCustomToolbarButton('Make parallel', parallelSvg);
+                const offsetBtn = createCustomToolbarButton('Offset / match curve', offsetSvg);
 
                 const splitTool = {
                     active: false,
-                    hintMarker: null,
+                    hoverPoint: null,
                     btnNode: splitBtn,
 
                     enable: function() {
                         if (draw3PR.active) draw3PR.disable();
-                        if (mergeTool.active) mergeTool.disable();
+                        disableCustomTools(this);
                         disableAllDrawEditModes();
                         this.active = true;
+                        this.hoverPoint = null;
                         map._container.style.cursor = 'crosshair';
                         map.on('mousemove', this.onMouseMove, this);
                         map.on('click', this.onClick, this);
                         this.btnNode.parentNode.classList.add('active');
                         this.btnNode.style.backgroundColor = '#e0e0e0';
+                        showToolPrompt('Split polyline: click on a line or vertex point to split', () => this.disable());
+                        toolOverlay.setProvider(() => ({
+                            layers: getAllEditablePolylines(),
+                            markers: this.hoverPoint ? [{ latlng: this.hoverPoint, radius: 6.5, color: '#ff2a00', fill: '#ffffff', weight: 2.5 }] : []
+                        }));
                     },
 
                     disable: function() {
                         this.active = false;
-                        if (this.hintMarker) { map.removeLayer(this.hintMarker); this.hintMarker = null; }
+                        this.hoverPoint = null;
+                        toolOverlay.setProvider(null);
+                        hideToolPrompt();
                         map._container.style.cursor = '';
                         map.off('mousemove', this.onMouseMove, this);
                         map.off('click', this.onClick, this);
@@ -2899,19 +3628,8 @@
 
                     onMouseMove: function(e) {
                         const hit = findClosestPolylineHit(e.latlng, 20);
-                        if (hit) {
-                            if (!this.hintMarker) {
-                                this.hintMarker = L.circleMarker(hit.splitLatLng, {
-                                    radius: 6, color: '#ff2a00', fillColor: '#ffffff', fillOpacity: 1, weight: 2.5,
-                                    interactive: false, pmIgnore: true
-                                }).addTo(map);
-                            } else {
-                                this.hintMarker.setLatLng(hit.splitLatLng);
-                            }
-                        } else if (this.hintMarker) {
-                            map.removeLayer(this.hintMarker);
-                            this.hintMarker = null;
-                        }
+                        this.hoverPoint = hit ? hit.splitLatLng : null;
+                        toolOverlay.scheduleRedraw();
                     },
 
                     onClick: function(e) {
@@ -2973,41 +3691,78 @@
                             }
                         }
 
-                        if (this.hintMarker) { map.removeLayer(this.hintMarker); this.hintMarker = null; }
                         renderSavedList();
+                        this.disable();
                     }
                 };
 
                 const mergeTool = {
                     active: false,
                     firstLayer: null,
-                    highlight: null,
+                    hoverLayer: null,
                     btnNode: mergeBtn,
 
                     enable: function() {
                         if (draw3PR.active) draw3PR.disable();
-                        if (splitTool.active) splitTool.disable();
+                        disableCustomTools(this);
                         disableAllDrawEditModes();
                         this.active = true;
                         this.clearSelection();
                         map._container.style.cursor = 'pointer';
+                        map.on('mousemove', this.onMouseMove, this);
                         map.on('click', this.onClick, this);
                         this.btnNode.parentNode.classList.add('active');
                         this.btnNode.style.backgroundColor = '#e0e0e0';
+                        this.updatePrompt();
+                        toolOverlay.setProvider(() => {
+                            const highlights = [];
+                            if (this.hoverLayer && this.hoverLayer !== this.firstLayer) {
+                                highlights.push({ layer: this.hoverLayer, color: '#fbbf24', weight: 7, opacity: 0.65 });
+                            }
+                            if (this.firstLayer) {
+                                highlights.push({ layer: this.firstLayer, color: '#00d4ff', weight: 8, opacity: 0.8 });
+                            }
+                            return {
+                                layers: getAllEditablePolylines(),
+                                highlightLayers: highlights
+                            };
+                        });
                     },
 
                     disable: function() {
                         this.active = false;
                         this.clearSelection();
+                        toolOverlay.setProvider(null);
+                        hideToolPrompt();
                         map._container.style.cursor = '';
+                        map.off('mousemove', this.onMouseMove, this);
                         map.off('click', this.onClick, this);
                         this.btnNode.parentNode.classList.remove('active');
                         this.btnNode.style.backgroundColor = '';
                     },
 
+                    updatePrompt: function() {
+                        if (!this.active) return;
+                        const msg = this.firstLayer
+                            ? 'Merge polylines (2/2): click second polyline to join'
+                            : 'Merge polylines (1/2): click first polyline';
+                        showToolPrompt(msg, () => this.disable(), this.firstLayer ? () => this.clearSelection() : null);
+                    },
+
                     clearSelection: function() {
                         this.firstLayer = null;
-                        if (this.highlight) { map.removeLayer(this.highlight); this.highlight = null; }
+                        this.hoverLayer = null;
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    onMouseMove: function(e) {
+                        const hit = findClosestPolylineHit(e.latlng, 20);
+                        const nextHover = hit ? hit.layer : null;
+                        if (nextHover !== this.hoverLayer) {
+                            this.hoverLayer = nextHover;
+                            toolOverlay.scheduleRedraw();
+                        }
                     },
 
                     onClick: function(e) {
@@ -3033,9 +3788,8 @@
                                 return;
                             }
                             this.firstLayer = clicked;
-                            this.highlight = L.polyline(pts, {
-                                color: '#00d4ff', weight: 8, opacity: 0.75, interactive: false, pmIgnore: true
-                            }).addTo(map);
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
                             return;
                         }
 
@@ -3088,6 +3842,539 @@
                         replaceLayerInOwner(ownerB, clicked, []);
                         replaceLayerInOwner(ownerA, oldA, [mergedPoly]);
                         renderSavedList();
+                        this.disable();
+                    }
+                };
+
+                const parallelTool = {
+                    active: false,
+                    refP1: null,
+                    refP2: null,
+                    targetQ1: null,
+                    hoverHit: null,
+                    hoverLatLng: null,
+                    customNotice: null,
+                    btnNode: parallelBtn,
+
+                    enable: function() {
+                        if (draw3PR.active) draw3PR.disable();
+                        disableCustomTools(this);
+                        disableAllDrawEditModes();
+                        this.active = true;
+                        this.resetSelection();
+                        map._container.style.cursor = 'crosshair';
+                        map.on('mousemove', this.onMouseMove, this);
+                        map.on('click', this.onClick, this);
+                        this.btnNode.parentNode.classList.add('active');
+                        this.btnNode.style.backgroundColor = '#e0e0e0';
+                        toolOverlay.setProvider(() => this.buildOverlaySpec());
+                    },
+
+                    disable: function() {
+                        this.active = false;
+                        this.resetSelection(false);
+                        toolOverlay.setProvider(null);
+                        hideToolPrompt();
+                        map._container.style.cursor = '';
+                        map.off('mousemove', this.onMouseMove, this);
+                        map.off('click', this.onClick, this);
+                        this.btnNode.parentNode.classList.remove('active');
+                        this.btnNode.style.backgroundColor = '';
+                    },
+
+                    resetSelection: function(updateUi = true) {
+                        this.refP1 = null;
+                        this.refP2 = null;
+                        this.targetQ1 = null;
+                        this.hoverHit = null;
+                        this.hoverLatLng = null;
+                        this.customNotice = null;
+                        if (updateUi) {
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                        }
+                    },
+
+                    updatePrompt: function() {
+                        if (!this.active) return;
+                        let msg = '';
+                        if (this.customNotice) {
+                            msg = this.customNotice;
+                        } else if (!this.refP1) {
+                            msg = 'Make parallel (1/4): select 1st reference point';
+                        } else if (!this.refP2) {
+                            msg = 'Make parallel (2/4): select 2nd reference point (sets angle)';
+                        } else if (!this.targetQ1) {
+                            msg = 'Make parallel (3/4): select 1st point on polyline/shape to align';
+                        } else {
+                            msg = 'Make parallel (4/4): select 2nd point on polyline/shape to align';
+                        }
+                        const hasAny = !!(this.refP1 || this.refP2 || this.targetQ1);
+                        showToolPrompt(msg, () => this.disable(), hasAny ? () => this.resetSelection() : null);
+                    },
+
+                    buildOverlaySpec: function() {
+                        const layers = getEditableVectorLayers(true);
+                        const lines = [];
+                        const markers = [];
+
+                        if (this.refP1) {
+                            markers.push({ latlng: this.refP1, radius: 6.5, color: '#0284c7', fill: '#e0f2fe', weight: 2.5, label: 'P1' });
+                        }
+                        if (this.refP1 && this.refP2) {
+                            lines.push({ a: this.refP1, b: this.refP2, color: '#00d4ff', weight: 3, dash: [6, 4] });
+                            markers.push({ latlng: this.refP2, radius: 6.5, color: '#0284c7', fill: '#e0f2fe', weight: 2.5, label: 'P2' });
+                        } else if (this.refP1 && (this.hoverHit || this.hoverLatLng)) {
+                            const candP2 = this.hoverHit ? this.hoverHit.latlng : this.hoverLatLng;
+                            lines.push({ a: this.refP1, b: candP2, color: '#00d4ff', weight: 2, dash: [5, 5], opacity: 0.75 });
+                        }
+
+                        if (this.targetQ1) {
+                            markers.push({ latlng: this.targetQ1.latlng, radius: 6.5, color: '#d97706', fill: '#fef3c7', weight: 2.5, label: 'Q1' });
+                            if (this.hoverHit && this.refP1 && this.refP2) {
+                                const aligned = computeParallelAlignedPoints(
+                                    map.project(this.refP1),
+                                    map.project(this.refP2),
+                                    map.project(this.targetQ1.latlng),
+                                    map.project(this.hoverHit.latlng)
+                                );
+                                if (aligned) {
+                                    const prevQ1 = map.unproject(L.point(aligned.q1.x, aligned.q1.y));
+                                    const prevQ2 = map.unproject(L.point(aligned.q2.x, aligned.q2.y));
+                                    lines.push({ a: this.targetQ1.latlng, b: this.hoverHit.latlng, color: '#f59e0b', weight: 2, dash: [4, 4], opacity: 0.65 });
+                                    lines.push({ a: prevQ1, b: prevQ2, color: '#22c55e', weight: 3.5, opacity: 0.95 });
+                                    markers.push({ latlng: prevQ1, radius: 5, color: '#15803d', fill: '#86efac', weight: 2 });
+                                    markers.push({ latlng: prevQ2, radius: 5, color: '#15803d', fill: '#86efac', weight: 2 });
+                                }
+                            }
+                        }
+
+                        if (this.hoverHit) {
+                            markers.push({ latlng: this.hoverHit.latlng, radius: 7, color: '#ef4444', fill: 'rgba(239,68,68,0.2)', weight: 2.5 });
+                        } else if (!this.refP2 && this.hoverLatLng) {
+                            markers.push({ latlng: this.hoverLatLng, radius: 5, color: '#00d4ff', fill: 'rgba(0,212,255,0.25)', weight: 2 });
+                        }
+
+                        return { layers, lines, markers };
+                    },
+
+                    onMouseMove: function(e) {
+                        const layers = getEditableVectorLayers(true);
+                        this.hoverHit = findClosestVertexHit(e.latlng, layers, 20);
+                        this.hoverLatLng = e.latlng;
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    onClick: function(e) {
+                        const layers = getEditableVectorLayers(true);
+                        const hit = findClosestVertexHit(e.latlng, layers, 20);
+                        this.customNotice = null;
+
+                        if (!this.refP1) {
+                            this.refP1 = hit ? hit.latlng : L.latLng(e.latlng.lat, e.latlng.lng);
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (!this.refP2) {
+                            const candP2 = hit ? hit.latlng : L.latLng(e.latlng.lat, e.latlng.lng);
+                            if (map.project(this.refP1).distanceTo(map.project(candP2)) < 2) {
+                                this.customNotice = 'Make parallel (2/4): pick a 2nd reference point distinct from P1';
+                                this.updatePrompt();
+                                return;
+                            }
+                            this.refP2 = candP2;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (!this.targetQ1) {
+                            if (!hit) {
+                                this.customNotice = 'Make parallel (3/4): click a vertex point on a polyline or shape';
+                                this.updatePrompt();
+                                return;
+                            }
+                            this.targetQ1 = hit;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (!hit) {
+                            this.customNotice = 'Make parallel (4/4): click a 2nd vertex point on a polyline or shape';
+                            this.updatePrompt();
+                            return;
+                        }
+
+                        const aligned = computeParallelAlignedPoints(
+                            map.project(this.refP1),
+                            map.project(this.refP2),
+                            map.project(this.targetQ1.latlng),
+                            map.project(hit.latlng)
+                        );
+                        if (!aligned) {
+                            this.customNotice = 'Make parallel (4/4): pick a 2nd vertex distinct from Q1';
+                            this.updatePrompt();
+                            return;
+                        }
+
+                        const newQ1 = map.unproject(L.point(aligned.q1.x, aligned.q1.y));
+                        const newQ2 = map.unproject(L.point(aligned.q2.x, aligned.q2.y));
+
+                        updateVertexRefLatLng(this.targetQ1, newQ1);
+                        updateVertexRefLatLng(hit, newQ2);
+
+                        const touchedLayers = new Set([this.targetQ1.layer, hit.layer]);
+                        touchedLayers.forEach(lyr => {
+                            if (!lyr) return;
+                            if (typeof lyr.getLatLngs === 'function' && typeof lyr.setLatLngs === 'function') {
+                                lyr.setLatLngs(lyr.getLatLngs());
+                                if (typeof lyr.redraw === 'function') lyr.redraw();
+                            }
+                        });
+                        applyVectorDrawOrder();
+                        this.disable();
+                    }
+                };
+
+                const offsetTool = {
+                    active: false,
+                    refStart: null,
+                    refEnd: null,
+                    refFlip: false,
+                    targetStart: null,
+                    targetEnd: null,
+                    targetFlip: false,
+                    hoverHit: null,
+                    customNotice: null,
+                    adjustSession: null,
+                    btnNode: offsetBtn,
+
+                    enable: function() {
+                        if (draw3PR.active) draw3PR.disable();
+                        disableCustomTools(this);
+                        disableAllDrawEditModes();
+                        this.active = true;
+                        this.resetSelection();
+                        map._container.style.cursor = 'crosshair';
+                        map.on('mousemove', this.onMouseMove, this);
+                        map.on('click', this.onClick, this);
+                        this.btnNode.parentNode.classList.add('active');
+                        this.btnNode.style.backgroundColor = '#e0e0e0';
+                        toolOverlay.setProvider(() => this.buildOverlaySpec());
+                    },
+
+                    disable: function() {
+                        this.revertAdjust();
+                        this.active = false;
+                        this.resetSelection(false);
+                        toolOverlay.setProvider(null);
+                        hideToolPrompt();
+                        map._container.style.cursor = '';
+                        map.off('mousemove', this.onMouseMove, this);
+                        map.off('click', this.onClick, this);
+                        this.btnNode.parentNode.classList.remove('active');
+                        this.btnNode.style.backgroundColor = '';
+                    },
+
+                    resetSelection: function(updateUi = true) {
+                        this.revertAdjust();
+                        this.refStart = null;
+                        this.refEnd = null;
+                        this.refFlip = false;
+                        this.targetStart = null;
+                        this.targetEnd = null;
+                        this.targetFlip = false;
+                        this.hoverHit = null;
+                        this.customNotice = null;
+                        this.adjustSession = null;
+                        if (updateUi) {
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                        }
+                    },
+
+                    revertAdjust: function() {
+                        if (!this.adjustSession) return;
+                        const { targetLayer, targetPathAddr, targetIsPolygon, targetIndices, origTargetLatLngs } = this.adjustSession;
+                        const livePts = resolveLayerPathByAddress(targetLayer, targetPathAddr) || this.adjustSession.targetPts;
+                        for (let j = 0; j < targetIndices.length; j++) {
+                            updateVertexRefLatLng(
+                                { layer: targetLayer, pts: livePts, isPolygon: targetIsPolygon, isMarker: false, index: targetIndices[j] },
+                                origTargetLatLngs[j]
+                            );
+                        }
+                        if (targetLayer && typeof targetLayer.getLatLngs === 'function' && typeof targetLayer.setLatLngs === 'function') {
+                            targetLayer.setLatLngs(targetLayer.getLatLngs());
+                            if (typeof targetLayer.redraw === 'function') targetLayer.redraw();
+                        }
+                        const refreshedTarget = resolveLayerPathByAddress(targetLayer, targetPathAddr);
+                        if (this.targetStart && refreshedTarget) {
+                            this.targetStart.pts = refreshedTarget;
+                            if (this.targetEnd && this.targetEnd.layer === targetLayer) this.targetEnd.pts = refreshedTarget;
+                        }
+                        if (this.refStart && this.refStart.layer === targetLayer && this.adjustSession.refPathAddr) {
+                            const refreshedRef = resolveLayerPathByAddress(targetLayer, this.adjustSession.refPathAddr);
+                            if (refreshedRef) {
+                                this.refStart.pts = refreshedRef;
+                                if (this.refEnd && this.refEnd.layer === targetLayer) this.refEnd.pts = refreshedRef;
+                            }
+                        }
+                        this.adjustSession = null;
+                    },
+
+                    getRunPoints: function(startHit, endHit, flip) {
+                        if (!startHit || !endHit || !startHit.pts || startHit.pts !== endHit.pts) return null;
+                        const run = extractVertexRunIndices(startHit.pts, startHit.isPolygon, startHit.index, endHit.index, flip);
+                        return {
+                            indices: run.indices,
+                            isClosed: run.isClosed,
+                            latlngs: run.indices.map(idx => L.latLng(startHit.pts[idx].lat, startHit.pts[idx].lng))
+                        };
+                    },
+
+                    startAdjustSession: function() {
+                        this.revertAdjust();
+                        const refRun = this.getRunPoints(this.refStart, this.refEnd, this.refFlip);
+                        const targetRun = this.getRunPoints(this.targetStart, this.targetEnd, this.targetFlip);
+                        if (!refRun || refRun.indices.length < 2 || !targetRun || targetRun.indices.length < 2) return false;
+
+                        const projZoom = map.getZoom();
+                        const refProjPts = refRun.latlngs.map(ll => map.project(ll, projZoom));
+                        const targetOrigLatLngs = targetRun.latlngs.map(ll => L.latLng(ll.lat, ll.lng));
+                        const targetOrigProjPts = targetOrigLatLngs.map(ll => map.project(ll, projZoom));
+                        const baseline = inferCurveOffsetBaseline(refProjPts, targetOrigProjPts);
+                        const refPathAddr = getLayerPathAddress(this.refStart.layer, this.refStart.pts);
+                        const targetPathAddr = getLayerPathAddress(this.targetStart.layer, this.targetStart.pts);
+
+                        this.adjustSession = {
+                            projZoom,
+                            refLayer: this.refStart.layer,
+                            refPathAddr,
+                            refPts: this.refStart.pts,
+                            refIsClosed: refRun.isClosed,
+                            refProjPts,
+                            refLatLngs: refRun.latlngs,
+                            targetLayer: this.targetStart.layer,
+                            targetPathAddr,
+                            targetPts: this.targetStart.pts,
+                            targetIsPolygon: this.targetStart.isPolygon,
+                            targetIsClosed: targetRun.isClosed,
+                            targetIndices: targetRun.indices,
+                            origTargetLatLngs: targetOrigLatLngs,
+                            targetOrigProjPts,
+                            maxAbsOffset: baseline.maxAbsOffset,
+                            sliderVal: baseline.initSliderVal
+                        };
+                        this.applySliderValue(baseline.initSliderVal);
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                        return true;
+                    },
+
+                    applySliderValue: function(sliderVal) {
+                        if (!this.adjustSession) return;
+                        this.adjustSession.sliderVal = sliderVal;
+                        const {
+                            projZoom, refProjPts, targetOrigProjPts, maxAbsOffset,
+                            targetLayer, targetPathAddr, targetIsPolygon, targetIndices
+                        } = this.adjustSession;
+                        const livePts = resolveLayerPathByAddress(targetLayer, targetPathAddr) || this.adjustSession.targetPts;
+                        const offsetDist = (sliderVal / 100) * maxAbsOffset;
+                        const matchedProj = computeMatchedOffsetCurve(refProjPts, targetOrigProjPts, offsetDist);
+                        for (let j = 0; j < targetIndices.length; j++) {
+                            const ll = map.unproject(L.point(matchedProj[j].x, matchedProj[j].y), projZoom);
+                            updateVertexRefLatLng(
+                                { layer: targetLayer, pts: livePts, isPolygon: targetIsPolygon, isMarker: false, index: targetIndices[j] },
+                                ll
+                            );
+                        }
+                        if (targetLayer && typeof targetLayer.getLatLngs === 'function' && typeof targetLayer.setLatLngs === 'function') {
+                            targetLayer.setLatLngs(targetLayer.getLatLngs());
+                            if (typeof targetLayer.redraw === 'function') targetLayer.redraw();
+                        }
+                        // setLatLngs clones Leaflet's internal _latlngs array; refresh cached reference to the live array
+                        const refreshedPts = resolveLayerPathByAddress(targetLayer, targetPathAddr);
+                        if (refreshedPts) {
+                            this.adjustSession.targetPts = refreshedPts;
+                        }
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    commitAndClose: function() {
+                        if (!this.adjustSession) return;
+                        this.adjustSession = null; // Prevent revert in disable()
+                        applyVectorDrawOrder();
+                        this.disable();
+                    },
+
+                    updatePrompt: function() {
+                        if (!this.active) return;
+                        const hasAny = !!(this.refStart || this.refEnd || this.targetStart || this.targetEnd);
+                        if (this.adjustSession) {
+                            const extra = {
+                                sliderValue: this.adjustSession.sliderVal,
+                                onSliderInput: (val) => this.applySliderValue(val),
+                                onApply: () => this.commitAndClose(),
+                                onFlipRef: this.adjustSession.refIsClosed ? () => {
+                                    this.refFlip = !this.refFlip;
+                                    this.startAdjustSession();
+                                } : null,
+                                onFlipTarget: this.adjustSession.targetIsClosed ? () => {
+                                    this.targetFlip = !this.targetFlip;
+                                    this.startAdjustSession();
+                                } : null
+                            };
+                            showToolPrompt('Offset / match curve: adjust offset', () => this.disable(), () => this.resetSelection(), extra);
+                            return;
+                        }
+
+                        let msg = '';
+                        if (this.customNotice) {
+                            msg = this.customNotice;
+                        } else if (!this.refStart) {
+                            msg = 'Offset / match curve (1/4): select start point of reference curve';
+                        } else if (!this.refEnd) {
+                            msg = 'Offset / match curve (2/4): select end point of reference curve';
+                        } else if (!this.targetStart) {
+                            msg = 'Offset / match curve (3/4): select start point of curve to reshape';
+                        } else {
+                            msg = 'Offset / match curve (4/4): select end point of curve to reshape';
+                        }
+                        showToolPrompt(msg, () => this.disable(), hasAny ? () => this.resetSelection() : null);
+                    },
+
+                    buildOverlaySpec: function() {
+                        const layers = getEditableVectorLayers(true);
+                        const subPaths = [];
+                        const markers = [];
+
+                        if (this.refStart) {
+                            markers.push({ latlng: this.refStart.latlng, radius: 6.5, color: '#0284c7', fill: '#e0f2fe', weight: 2.5, label: 'R1' });
+                        }
+                        if (this.refStart && this.refEnd) {
+                            const refRun = this.adjustSession
+                                ? { latlngs: this.adjustSession.refLatLngs }
+                                : this.getRunPoints(this.refStart, this.refEnd, this.refFlip);
+                            if (refRun && refRun.latlngs.length >= 2) {
+                                subPaths.push({ points: refRun.latlngs, color: '#00d4ff', weight: 4.5, opacity: 0.85 });
+                            }
+                            markers.push({ latlng: this.refEnd.latlng, radius: 6.5, color: '#0284c7', fill: '#e0f2fe', weight: 2.5, label: 'R2' });
+                        } else if (this.refStart && this.hoverHit && this.hoverHit.pts === this.refStart.pts) {
+                            const previewRef = this.getRunPoints(this.refStart, this.hoverHit, this.refFlip);
+                            if (previewRef && previewRef.latlngs.length >= 2) {
+                                subPaths.push({ points: previewRef.latlngs, color: '#00d4ff', weight: 3.5, opacity: 0.65, dash: [5, 4] });
+                            }
+                        }
+
+                        const liveAdjustTargetPts = this.adjustSession
+                            ? (resolveLayerPathByAddress(this.adjustSession.targetLayer, this.adjustSession.targetPathAddr) || this.adjustSession.targetPts)
+                            : null;
+                        if (this.targetStart) {
+                            const t1LatLng = liveAdjustTargetPts
+                                ? liveAdjustTargetPts[this.adjustSession.targetIndices[0]]
+                                : this.targetStart.latlng;
+                            markers.push({ latlng: t1LatLng, radius: 6.5, color: '#16a34a', fill: '#dcfce7', weight: 2.5, label: 'T1' });
+                        }
+                        if (this.targetStart && this.targetEnd) {
+                            const tPts = liveAdjustTargetPts
+                                ? this.adjustSession.targetIndices.map(idx => liveAdjustTargetPts[idx])
+                                : (this.getRunPoints(this.targetStart, this.targetEnd, this.targetFlip) || {}).latlngs;
+                            if (tPts && tPts.length >= 2) {
+                                subPaths.push({ points: tPts, color: '#22c55e', weight: 4.5, opacity: 0.9 });
+                            }
+                            const t2LatLng = liveAdjustTargetPts
+                                ? liveAdjustTargetPts[this.adjustSession.targetIndices[this.adjustSession.targetIndices.length - 1]]
+                                : this.targetEnd.latlng;
+                            markers.push({ latlng: t2LatLng, radius: 6.5, color: '#16a34a', fill: '#dcfce7', weight: 2.5, label: 'T2' });
+                        } else if (this.targetStart && this.hoverHit && this.hoverHit.pts === this.targetStart.pts) {
+                            const previewTgt = this.getRunPoints(this.targetStart, this.hoverHit, this.targetFlip);
+                            if (previewTgt && previewTgt.latlngs.length >= 2) {
+                                subPaths.push({ points: previewTgt.latlngs, color: '#22c55e', weight: 3.5, opacity: 0.65, dash: [5, 4] });
+                            }
+                        }
+
+                        if (!this.adjustSession && this.hoverHit) {
+                            markers.push({ latlng: this.hoverHit.latlng, radius: 7, color: '#ef4444', fill: 'rgba(239,68,68,0.2)', weight: 2.5 });
+                        }
+
+                        return { layers, subPaths, markers };
+                    },
+
+                    onMouseMove: function(e) {
+                        if (this.adjustSession) return;
+                        const layers = getEditableVectorLayers(true);
+                        const hit = findClosestVertexHit(e.latlng, layers, 20);
+                        this.hoverHit = (hit && !hit.isMarker && hit.pts) ? hit : null;
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    onClick: function(e) {
+                        if (this.adjustSession) return;
+                        const layers = getEditableVectorLayers(true);
+                        const hit = findClosestVertexHit(e.latlng, layers, 20);
+                        this.customNotice = null;
+
+                        if (!hit || hit.isMarker || !hit.pts) {
+                            this.customNotice = 'Offset / match curve: click a vertex point on a polyline or polygon';
+                            this.updatePrompt();
+                            return;
+                        }
+
+                        if (!this.refStart) {
+                            this.refStart = hit;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (!this.refEnd) {
+                            if (hit.layer !== this.refStart.layer || hit.pts !== this.refStart.pts) {
+                                this.customNotice = 'Offset / match curve (2/4): select an end point on the same line/shape as R1';
+                                this.updatePrompt();
+                                return;
+                            }
+                            const run = this.getRunPoints(this.refStart, hit, this.refFlip);
+                            if (!run || run.indices.length < 2) {
+                                this.customNotice = 'Offset / match curve (2/4): select a distinct end point (at least 2 points)';
+                                this.updatePrompt();
+                                return;
+                            }
+                            this.refEnd = hit;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (!this.targetStart) {
+                            this.targetStart = hit;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (hit.layer !== this.targetStart.layer || hit.pts !== this.targetStart.pts) {
+                            this.customNotice = 'Offset / match curve (4/4): select an end point on the same line/shape as T1';
+                            this.updatePrompt();
+                            return;
+                        }
+                        const targetRun = this.getRunPoints(this.targetStart, hit, this.targetFlip);
+                        if (!targetRun || targetRun.indices.length < 2) {
+                            this.customNotice = 'Offset / match curve (4/4): select a distinct end point (at least 2 points)';
+                            this.updatePrompt();
+                            return;
+                        }
+                        this.targetEnd = hit;
+                        this.startAdjustSession();
+                    }
+                };
+
+                const customTools = [splitTool, mergeTool, parallelTool, offsetTool];
+                const disableCustomTools = (exceptTool = null) => {
+                    for (const tool of customTools) {
+                        if (tool !== exceptTool && tool.active) tool.disable();
                     }
                 };
 
@@ -3103,20 +4390,32 @@
                     else mergeTool.enable();
                 });
 
+                L.DomEvent.on(parallelBtn, 'click', (e) => {
+                    L.DomEvent.preventDefault(e);
+                    if (parallelTool.active) parallelTool.disable();
+                    else parallelTool.enable();
+                });
+
+                L.DomEvent.on(offsetBtn, 'click', (e) => {
+                    L.DomEvent.preventDefault(e);
+                    if (offsetTool.active) offsetTool.disable();
+                    else offsetTool.enable();
+                });
+
                 // Wire mutual exclusion with draw3PR, Geoman modes, and Escape
                 const origDraw3PREnable = draw3PR.enable;
                 draw3PR.enable = function() {
-                    if (splitTool.active) splitTool.disable();
-                    if (mergeTool.active) mergeTool.disable();
+                    disableCustomTools();
                     origDraw3PREnable.call(this);
                 };
-
-                const disableCustomTools = () => {
-                    if (splitTool.active) splitTool.disable();
-                    if (mergeTool.active) mergeTool.disable();
-                };
-                map.on('pm:drawstart', disableCustomTools);
-                map.on('pm:globaleditmodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
+                map.on('pm:drawstart', () => {
+                    map.getContainer().classList.remove('pm-compact-edit-vertices');
+                    disableCustomTools();
+                });
+                map.on('pm:globaleditmodetoggled', (e) => {
+                    map.getContainer().classList.toggle('pm-compact-edit-vertices', !!(e && e.enabled));
+                    if (e && e.enabled) disableCustomTools();
+                });
                 map.on('pm:globaldragmodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
                 map.on('pm:globalremovalmodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
                 map.on('pm:globalrotatemodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
