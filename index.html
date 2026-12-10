@@ -195,33 +195,7 @@
             background: none;
         }
 
-        /* Crisp compact vertex visualization in Edit Geometry mode (Draw tools keep big vertices) */
-        .pm-compact-edit-vertices .leaflet-marker-icon.marker-icon:not(.marker-icon-middle) {
-            width: 9px !important;
-            height: 9px !important;
-            margin-left: -4.5px !important;
-            margin-top: -4.5px !important;
-            border-radius: 50% !important;
-            background: #ffffff !important;
-            border: 2px solid #1e293b !important;
-            box-shadow: 0 0 2px rgba(0, 0, 0, 0.4);
-            box-sizing: border-box !important;
-        }
-        .pm-compact-edit-vertices .leaflet-marker-icon.marker-icon:not(.marker-icon-middle):hover {
-            border-color: #ef4444 !important;
-            box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.45);
-        }
-        .pm-compact-edit-vertices .leaflet-marker-icon.marker-icon-middle {
-            width: 7px !important;
-            height: 7px !important;
-            margin-left: -3.5px !important;
-            margin-top: -3.5px !important;
-            border-radius: 50% !important;
-            background: rgba(255, 255, 255, 0.85) !important;
-            border: 1.5px solid #475569 !important;
-            opacity: 0.78 !important;
-            box-sizing: border-box !important;
-        }
+        /* Geoman toolbar sizing */
 
         /* Make Geoman Toolbar Larger */
         .leaflet-pm-toolbar {
@@ -3295,6 +3269,9 @@
                 const toolPromptFlipTargetBtn = document.createElement('button');
                 toolPromptFlipTargetBtn.textContent = 'Flip target';
                 toolPromptFlipTargetBtn.style.cssText = 'padding:3px 7px; font-size:12px; background:#334155; color:#fff; border:none; border-radius:4px; cursor:pointer; display:none;';
+                const toolPromptBoxBtn = document.createElement('button');
+                toolPromptBoxBtn.textContent = 'Box select';
+                toolPromptBoxBtn.style.cssText = 'padding:3px 8px; font-size:12px; background:#334155; color:#fff; border:none; border-radius:4px; cursor:pointer; display:none;';
                 const toolPromptApplyBtn = document.createElement('button');
                 toolPromptApplyBtn.textContent = 'Apply';
                 toolPromptApplyBtn.style.cssText = 'padding:3px 8px; font-size:12px; background:#16a34a; color:#fff; border:none; border-radius:4px; cursor:pointer; display:none;';
@@ -3308,6 +3285,7 @@
                 toolPromptEl.appendChild(toolPromptSliderWrap);
                 toolPromptEl.appendChild(toolPromptFlipRefBtn);
                 toolPromptEl.appendChild(toolPromptFlipTargetBtn);
+                toolPromptEl.appendChild(toolPromptBoxBtn);
                 toolPromptEl.appendChild(toolPromptApplyBtn);
                 toolPromptEl.appendChild(toolPromptResetBtn);
                 toolPromptEl.appendChild(toolPromptCancelBtn);
@@ -3319,6 +3297,7 @@
                     toolPromptText.textContent = text;
                     toolPromptCancelBtn.onclick = onCancel || null;
                     if (onReset) {
+                        toolPromptResetBtn.textContent = (extra && extra.resetLabel) ? extra.resetLabel : 'Reset';
                         toolPromptResetBtn.style.display = 'inline-block';
                         toolPromptResetBtn.onclick = onReset;
                     } else {
@@ -3351,10 +3330,22 @@
                         toolPromptFlipTargetBtn.onclick = null;
                     }
 
+                    if (extra && extra.onToggleBox) {
+                        toolPromptBoxBtn.style.display = 'inline-block';
+                        toolPromptBoxBtn.style.background = extra.boxActive ? '#2563eb' : '#334155';
+                        toolPromptBoxBtn.textContent = extra.boxActive ? 'Box select: ON' : 'Box select';
+                        toolPromptBoxBtn.onclick = extra.onToggleBox;
+                    } else {
+                        toolPromptBoxBtn.style.display = 'none';
+                        toolPromptBoxBtn.onclick = null;
+                    }
+
                     if (extra && extra.onApply) {
+                        toolPromptApplyBtn.textContent = extra.applyLabel || 'Apply';
                         toolPromptApplyBtn.style.display = 'inline-block';
                         toolPromptApplyBtn.onclick = extra.onApply;
                     } else {
+                        toolPromptApplyBtn.textContent = 'Apply';
                         toolPromptApplyBtn.style.display = 'none';
                         toolPromptApplyBtn.onclick = null;
                     }
@@ -3367,10 +3358,14 @@
                     toolPromptSliderWrap.style.display = 'none';
                     toolPromptFlipRefBtn.style.display = 'none';
                     toolPromptFlipTargetBtn.style.display = 'none';
+                    toolPromptBoxBtn.style.display = 'none';
                     toolPromptApplyBtn.style.display = 'none';
+                    toolPromptApplyBtn.textContent = 'Apply';
+                    toolPromptResetBtn.textContent = 'Reset';
                     toolPromptSlider.oninput = null;
                     toolPromptFlipRefBtn.onclick = null;
                     toolPromptFlipTargetBtn.onclick = null;
+                    toolPromptBoxBtn.onclick = null;
                     toolPromptApplyBtn.onclick = null;
                     toolPromptResetBtn.onclick = null;
                     toolPromptCancelBtn.onclick = null;
@@ -3483,11 +3478,11 @@
                                         const p = map.latLngToContainerPoint(singleLatLng);
                                         if (p.x >= -12 && p.y >= -12 && p.x <= size.x + 12 && p.y <= size.y + 12) {
                                             ctx.beginPath();
-                                            ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+                                            ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
                                             ctx.fillStyle = '#ffffff';
                                             ctx.fill();
-                                            ctx.lineWidth = 2;
-                                            ctx.strokeStyle = strokeCol;
+                                            ctx.lineWidth = 1.8;
+                                            ctx.strokeStyle = '#3388ff';
                                             ctx.stroke();
                                         }
                                         return;
@@ -3502,11 +3497,11 @@
                                         lastDrawnX = p.x;
                                         lastDrawnY = p.y;
                                         ctx.beginPath();
-                                        ctx.arc(p.x, p.y, isEndpoint ? 4.5 : 3.5, 0, Math.PI * 2);
+                                        ctx.arc(p.x, p.y, isEndpoint ? 7 : 6.5, 0, Math.PI * 2);
                                         ctx.fillStyle = '#ffffff';
                                         ctx.fill();
-                                        ctx.lineWidth = 1.8;
-                                        ctx.strokeStyle = '#1e293b';
+                                        ctx.lineWidth = 1.5;
+                                        ctx.strokeStyle = '#3388ff';
                                         ctx.stroke();
                                     }
                                 });
@@ -3553,7 +3548,26 @@
                             }
                         }
 
-                        // 4. Optional hover ring & labeled selected points
+                        // 4. Optional selection box rectangles
+                        if (Array.isArray(spec.rects)) {
+                            for (const r of spec.rects) {
+                                if (!r) continue;
+                                const x = Math.min(r.x1, r.x2);
+                                const y = Math.min(r.y1, r.y2);
+                                const w = Math.abs(r.x2 - r.x1);
+                                const h = Math.abs(r.y2 - r.y1);
+                                ctx.save();
+                                ctx.fillStyle = r.fill || 'rgba(51, 136, 255, 0.14)';
+                                ctx.fillRect(x, y, w, h);
+                                ctx.strokeStyle = r.color || '#3388ff';
+                                ctx.lineWidth = r.weight || 2;
+                                if (r.dash) ctx.setLineDash(r.dash);
+                                ctx.strokeRect(x, y, w, h);
+                                ctx.restore();
+                            }
+                        }
+
+                        // 5. Optional hover ring & labeled selected points
                         if (Array.isArray(spec.markers)) {
                             for (const mk of spec.markers) {
                                 if (!mk || !mk.latlng) continue;
@@ -3585,11 +3599,13 @@
                 const mergeSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h5l3 6-3 6H4"/><path d="M20 12h-8"/><circle cx="12" cy="12" r="2.2" fill="#5B5B5B"/></svg>';
                 const parallelSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="18" x2="15" y2="4"/><circle cx="5" cy="18" r="1.8" fill="#5B5B5B"/><circle cx="15" cy="4" r="1.8" fill="#5B5B5B"/><line x1="10" y1="20" x2="20" y2="6"/><circle cx="10" cy="20" r="1.8" fill="#5B5B5B"/><circle cx="20" cy="6" r="1.8" fill="#5B5B5B"/></svg>';
                 const offsetSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19a12 12 0 0 1 12-12"/><path d="M10 19a7 7 0 0 1 7-7"/><circle cx="5" cy="19" r="1.5" fill="#5B5B5B"/><circle cx="17" cy="7" r="1.5" fill="#5B5B5B"/><circle cx="10" cy="19" r="1.5" fill="#5B5B5B"/><circle cx="17" cy="12" r="1.5" fill="#5B5B5B"/></svg>';
+                const movePtsSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="7" r="2.3" fill="#ffffff" stroke="#3388ff"/><circle cx="6" cy="17" r="2.3" fill="#ffffff" stroke="#3388ff"/><path d="M6 9.5v5"/><path d="M15 5v14"/><path d="M10 12h10"/><polyline points="12.5 7.5 15 5 17.5 7.5"/><polyline points="12.5 16.5 15 19 17.5 16.5"/><polyline points="17.5 9.5 20 12 17.5 14.5"/></svg>';
 
                 const splitBtn = createCustomToolbarButton('Split polyline', splitSvg);
                 const mergeBtn = createCustomToolbarButton('Merge polylines', mergeSvg);
                 const parallelBtn = createCustomToolbarButton('Make parallel', parallelSvg);
                 const offsetBtn = createCustomToolbarButton('Offset / match curve', offsetSvg);
+                const movePtsBtn = createCustomToolbarButton('Move points / vertices', movePtsSvg);
 
                 const splitTool = {
                     active: false,
@@ -4371,7 +4387,465 @@
                     }
                 };
 
-                const customTools = [splitTool, mergeTool, parallelTool, offsetTool];
+                const movePointsTool = {
+                    active: false,
+                    btnNode: movePtsBtn,
+                    selectedMap: new Map(),
+                    sessionInitialCoords: new Map(),
+                    hoverKey: null,
+                    hoverLatLng: null,
+                    boxSelectMode: false,
+                    boxDrag: null,
+                    dragSession: null,
+                    pendingClick: null,
+                    prevBoxZoomEnabled: null,
+                    prevDraggingEnabled: null,
+                    _boundDown: null,
+                    _boundMove: null,
+                    _boundDocMove: null,
+                    _boundDocUp: null,
+
+                    getCanonicalVertexInfo: function(layer, pts, isPolygon, isMarker, index) {
+                        L.stamp(layer);
+                        const layerId = layer._leaflet_id;
+                        if (isMarker) {
+                            const ll = layer.getLatLng();
+                            return {
+                                key: `${layerId}:marker:0`,
+                                layer,
+                                pathAddress: null,
+                                isPolygon: false,
+                                isMarker: true,
+                                index: 0,
+                                latlng: L.latLng(ll.lat, ll.lng)
+                            };
+                        }
+                        const canonicalIdx = (!isPolygon && isClosedRing(pts) && index === pts.length - 1) ? 0 : index;
+                        const pathAddress = getLayerPathAddress(layer, pts);
+                        const v = pts[canonicalIdx];
+                        return {
+                            key: `${layerId}:${pathAddress.join('.')}:${canonicalIdx}`,
+                            layer,
+                            pathAddress,
+                            isPolygon: !!isPolygon,
+                            isMarker: false,
+                            index: canonicalIdx,
+                            latlng: L.latLng(v.lat, v.lng)
+                        };
+                    },
+
+                    resolveEntryLatLng: function(entry) {
+                        if (!entry || !entry.layer) return null;
+                        if (entry.isMarker && typeof entry.layer.getLatLng === 'function') {
+                            const ll = entry.layer.getLatLng();
+                            return L.latLng(ll.lat, ll.lng);
+                        }
+                        const pts = resolveLayerPathByAddress(entry.layer, entry.pathAddress);
+                        if (!pts || !pts[entry.index]) return null;
+                        return L.latLng(pts[entry.index].lat, pts[entry.index].lng);
+                    },
+
+                    applyCoordsToEntry: function(entry, targetLatLng, touchedLayers) {
+                        if (!entry || !entry.layer || !targetLatLng) return;
+                        if (entry.isMarker) {
+                            updateVertexRefLatLng({ layer: entry.layer, isMarker: true }, targetLatLng);
+                            return;
+                        }
+                        const pts = resolveLayerPathByAddress(entry.layer, entry.pathAddress);
+                        if (!pts || entry.index < 0 || entry.index >= pts.length) return;
+                        updateVertexRefLatLng({
+                            layer: entry.layer,
+                            pts,
+                            isPolygon: entry.isPolygon,
+                            isMarker: false,
+                            index: entry.index
+                        }, targetLatLng);
+                        if (touchedLayers) touchedLayers.add(entry.layer);
+                    },
+
+                    refreshTouchedLayers: function(touchedLayers) {
+                        if (!touchedLayers) return;
+                        touchedLayers.forEach(lyr => {
+                            if (!lyr) return;
+                            if (typeof lyr.getLatLngs === 'function' && typeof lyr.setLatLngs === 'function') {
+                                lyr.setLatLngs(lyr.getLatLngs());
+                                if (typeof lyr.redraw === 'function') lyr.redraw();
+                            }
+                        });
+                    },
+
+                    findSelectedHit: function(containerPt, maxPx = 18) {
+                        let best = null;
+                        for (const entry of this.selectedMap.values()) {
+                            const ll = this.resolveEntryLatLng(entry);
+                            if (!ll) continue;
+                            const pt = map.latLngToContainerPoint(ll);
+                            const dist = containerPt.distanceTo(pt);
+                            if (dist <= maxPx && (!best || dist < best.dist)) {
+                                best = { entry, latlng: ll, dist };
+                            }
+                        }
+                        return best;
+                    },
+
+                    toggleVertexInfo: function(info) {
+                        if (!info) return;
+                        if (this.selectedMap.has(info.key)) {
+                            this.selectedMap.delete(info.key);
+                        } else {
+                            this.selectedMap.set(info.key, info);
+                        }
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    enable: function() {
+                        if (draw3PR.active) draw3PR.disable();
+                        disableCustomTools(this);
+                        disableAllDrawEditModes();
+                        this.active = true;
+                        this.selectedMap.clear();
+                        this.sessionInitialCoords.clear();
+                        this.hoverKey = null;
+                        this.hoverLatLng = null;
+                        this.boxSelectMode = false;
+                        this.boxDrag = null;
+                        this.dragSession = null;
+                        this.pendingClick = null;
+
+                        if (map.boxZoom) {
+                            this.prevBoxZoomEnabled = map.boxZoom.enabled();
+                            if (this.prevBoxZoomEnabled) map.boxZoom.disable();
+                        }
+
+                        const container = map.getContainer();
+                        this._boundDown = (e) => this.onContainerMouseDown(e);
+                        this._boundMove = (e) => this.onContainerMouseMove(e);
+                        this._boundDocMove = (e) => this.onDocMouseMove(e);
+                        this._boundDocUp = (e) => this.onDocMouseUp(e);
+
+                        container.addEventListener('mousedown', this._boundDown, true);
+                        container.addEventListener('mousemove', this._boundMove);
+                        document.addEventListener('mousemove', this._boundDocMove);
+                        document.addEventListener('mouseup', this._boundDocUp);
+
+                        this.btnNode.parentNode.classList.add('active');
+                        this.btnNode.style.backgroundColor = '#e0e0e0';
+                        this.updatePrompt();
+                        toolOverlay.setProvider(() => this.buildOverlaySpec());
+                    },
+
+                    cleanupInteractionDrag: function() {
+                        if (this.prevDraggingEnabled !== null && map.dragging) {
+                            if (this.prevDraggingEnabled && !map.dragging.enabled()) {
+                                map.dragging.enable();
+                            }
+                            this.prevDraggingEnabled = null;
+                        }
+                        this.dragSession = null;
+                        this.boxDrag = null;
+                        this.pendingClick = null;
+                    },
+
+                    disable: function() {
+                        this.active = false;
+                        this.cleanupInteractionDrag();
+                        this.selectedMap.clear();
+                        this.sessionInitialCoords.clear();
+                        this.hoverKey = null;
+                        this.hoverLatLng = null;
+                        this.boxSelectMode = false;
+
+                        if (map.boxZoom && this.prevBoxZoomEnabled) {
+                            map.boxZoom.enable();
+                        }
+                        this.prevBoxZoomEnabled = null;
+
+                        const container = map.getContainer();
+                        if (this._boundDown) container.removeEventListener('mousedown', this._boundDown, true);
+                        if (this._boundMove) container.removeEventListener('mousemove', this._boundMove);
+                        if (this._boundDocMove) document.removeEventListener('mousemove', this._boundDocMove);
+                        if (this._boundDocUp) document.removeEventListener('mouseup', this._boundDocUp);
+                        this._boundDown = null;
+                        this._boundMove = null;
+                        this._boundDocMove = null;
+                        this._boundDocUp = null;
+
+                        toolOverlay.setProvider(null);
+                        hideToolPrompt();
+                        container.style.cursor = '';
+                        this.btnNode.parentNode.classList.remove('active');
+                        this.btnNode.style.backgroundColor = '';
+                    },
+
+                    clearSelection: function() {
+                        this.selectedMap.clear();
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    toggleBoxSelect: function() {
+                        this.boxSelectMode = !this.boxSelectMode;
+                        map.getContainer().style.cursor = this.boxSelectMode ? 'crosshair' : '';
+                        this.updatePrompt();
+                    },
+
+                    cancelAndRevert: function() {
+                        if (this.sessionInitialCoords.size > 0) {
+                            const touched = new Set();
+                            for (const snapshot of this.sessionInitialCoords.values()) {
+                                this.applyCoordsToEntry(snapshot.entry, snapshot.origLatLng, touched);
+                            }
+                            this.refreshTouchedLayers(touched);
+                        }
+                        this.disable();
+                    },
+
+                    updatePrompt: function() {
+                        if (!this.active) return;
+                        const count = this.selectedMap.size;
+                        const msg = count > 0
+                            ? `Move points (${count} selected): drag any orange point to move all together`
+                            : (this.boxSelectMode
+                                ? 'Move points (Box select ON): drag rectangle over points to select'
+                                : 'Move points: click points (or Shift+drag / Box select) to select, drag selected to move');
+                        showToolPrompt(
+                            msg,
+                            () => this.cancelAndRevert(),
+                            count > 0 ? () => this.clearSelection() : null,
+                            {
+                                applyLabel: 'Done',
+                                resetLabel: 'Clear',
+                                boxActive: this.boxSelectMode,
+                                onToggleBox: () => this.toggleBoxSelect(),
+                                onApply: () => this.disable()
+                            }
+                        );
+                    },
+
+                    buildOverlaySpec: function() {
+                        const layers = getEditableVectorLayers(true);
+                        const markers = [];
+                        const rects = [];
+
+                        if (this.hoverLatLng && !this.dragSession && !this.boxDrag) {
+                            markers.push({
+                                latlng: this.hoverLatLng,
+                                radius: 10,
+                                color: this.hoverKey && this.selectedMap.has(this.hoverKey) ? '#f97316' : '#3388ff',
+                                fill: 'rgba(51, 136, 255, 0.16)',
+                                weight: 2
+                            });
+                        }
+
+                        for (const entry of this.selectedMap.values()) {
+                            const ll = this.resolveEntryLatLng(entry);
+                            if (!ll) continue;
+                            markers.push({
+                                latlng: ll,
+                                radius: 7.5,
+                                color: '#9a3412',
+                                fill: '#f97316',
+                                weight: 2.2
+                            });
+                        }
+
+                        if (this.boxDrag) {
+                            rects.push({
+                                x1: this.boxDrag.startPt.x,
+                                y1: this.boxDrag.startPt.y,
+                                x2: this.boxDrag.currentPt.x,
+                                y2: this.boxDrag.currentPt.y,
+                                color: this.boxDrag.subtract ? '#ef4444' : '#3388ff',
+                                fill: this.boxDrag.subtract ? 'rgba(239, 68, 68, 0.12)' : 'rgba(51, 136, 255, 0.15)',
+                                dash: [5, 4],
+                                weight: 2
+                            });
+                        }
+
+                        return { layers, rects, markers };
+                    },
+
+                    eventToContainerPoint: function(e) {
+                        const rect = map.getContainer().getBoundingClientRect();
+                        return L.point(e.clientX - rect.left, e.clientY - rect.top);
+                    },
+
+                    onContainerMouseMove: function(e) {
+                        if (!this.active || this.dragSession || this.boxDrag) return;
+                        const containerPt = this.eventToContainerPoint(e);
+                        const selectedHit = this.findSelectedHit(containerPt, 18);
+                        if (selectedHit) {
+                            this.hoverKey = selectedHit.entry.key;
+                            this.hoverLatLng = selectedHit.latlng;
+                            map.getContainer().style.cursor = 'grab';
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+                        const latlng = map.containerPointToLatLng(containerPt);
+                        const hit = findClosestVertexHit(latlng, getEditableVectorLayers(true), 20);
+                        if (hit) {
+                            const info = this.getCanonicalVertexInfo(hit.layer, hit.pts, hit.isPolygon, hit.isMarker, hit.index);
+                            this.hoverKey = info.key;
+                            this.hoverLatLng = hit.latlng;
+                            map.getContainer().style.cursor = 'pointer';
+                        } else {
+                            this.hoverKey = null;
+                            this.hoverLatLng = null;
+                            map.getContainer().style.cursor = this.boxSelectMode ? 'crosshair' : '';
+                        }
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    onContainerMouseDown: function(e) {
+                        if (!this.active || e.button !== 0) return;
+                        if (e.target && e.target.closest && e.target.closest('.leaflet-control, #tool-prompt-banner, #control-panel')) {
+                            return;
+                        }
+
+                        const containerPt = this.eventToContainerPoint(e);
+                        const latlng = map.containerPointToLatLng(containerPt);
+                        const selectedHit = this.findSelectedHit(containerPt, 18);
+
+                        if (selectedHit) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (map.dragging) {
+                                this.prevDraggingEnabled = map.dragging.enabled();
+                                if (this.prevDraggingEnabled) map.dragging.disable();
+                            }
+                            const items = [];
+                            for (const entry of this.selectedMap.values()) {
+                                const cur = this.resolveEntryLatLng(entry);
+                                if (!cur) continue;
+                                if (!this.sessionInitialCoords.has(entry.key)) {
+                                    this.sessionInitialCoords.set(entry.key, {
+                                        entry,
+                                        origLatLng: L.latLng(cur.lat, cur.lng)
+                                    });
+                                }
+                                items.push({
+                                    entry,
+                                    startProj: map.project(cur)
+                                });
+                            }
+                            this.dragSession = {
+                                originProj: map.project(latlng),
+                                items
+                            };
+                            map.getContainer().style.cursor = 'grabbing';
+                            return;
+                        }
+
+                        if (this.boxSelectMode || e.shiftKey) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (map.dragging) {
+                                this.prevDraggingEnabled = map.dragging.enabled();
+                                if (this.prevDraggingEnabled) map.dragging.disable();
+                            }
+                            this.boxDrag = {
+                                startPt: containerPt,
+                                currentPt: containerPt,
+                                startClientX: e.clientX,
+                                startClientY: e.clientY,
+                                subtract: !!e.altKey
+                            };
+                            return;
+                        }
+
+                        // Let normal map pan happen if user drags empty map; click (<= 4px move) toggles vertex
+                        this.pendingClick = {
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            latlng
+                        };
+                    },
+
+                    onDocMouseMove: function(e) {
+                        if (!this.active) return;
+                        if (this.dragSession) {
+                            const containerPt = this.eventToContainerPoint(e);
+                            const curLatLng = map.containerPointToLatLng(containerPt);
+                            const deltaProj = map.project(curLatLng).subtract(this.dragSession.originProj);
+                            const touched = new Set();
+                            for (const item of this.dragSession.items) {
+                                const nextLatLng = map.unproject(item.startProj.add(deltaProj));
+                                this.applyCoordsToEntry(item.entry, nextLatLng, touched);
+                            }
+                            this.refreshTouchedLayers(touched);
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+                        if (this.boxDrag) {
+                            this.boxDrag.currentPt = this.eventToContainerPoint(e);
+                            toolOverlay.scheduleRedraw();
+                        }
+                    },
+
+                    onDocMouseUp: function(e) {
+                        if (!this.active) return;
+                        if (this.dragSession) {
+                            this.cleanupInteractionDrag();
+                            map.getContainer().style.cursor = this.boxSelectMode ? 'crosshair' : 'grab';
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+                        if (this.boxDrag) {
+                            const bd = this.boxDrag;
+                            const endPt = this.eventToContainerPoint(e);
+                            const movedPx = Math.hypot(e.clientX - bd.startClientX, e.clientY - bd.startClientY);
+                            this.cleanupInteractionDrag();
+                            if (movedPx >= 5) {
+                                const minX = Math.min(bd.startPt.x, endPt.x);
+                                const maxX = Math.max(bd.startPt.x, endPt.x);
+                                const minY = Math.min(bd.startPt.y, endPt.y);
+                                const maxY = Math.max(bd.startPt.y, endPt.y);
+                                for (const layer of getEditableVectorLayers(true)) {
+                                    forEachLayerLatLngPath(layer, (pts, isPolygon, singleLatLng) => {
+                                        if (singleLatLng) {
+                                            const p = map.latLngToContainerPoint(singleLatLng);
+                                            if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) {
+                                                const info = this.getCanonicalVertexInfo(layer, null, false, true, 0);
+                                                if (bd.subtract) this.selectedMap.delete(info.key);
+                                                else this.selectedMap.set(info.key, info);
+                                            }
+                                            return;
+                                        }
+                                        for (let i = 0; i < pts.length; i++) {
+                                            const p = map.latLngToContainerPoint(pts[i]);
+                                            if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) {
+                                                const info = this.getCanonicalVertexInfo(layer, pts, isPolygon, false, i);
+                                                if (bd.subtract) this.selectedMap.delete(info.key);
+                                                else this.selectedMap.set(info.key, info);
+                                            }
+                                        }
+                                    });
+                                }
+                                this.updatePrompt();
+                            } else {
+                                const hit = findClosestVertexHit(map.containerPointToLatLng(endPt), getEditableVectorLayers(true), 20);
+                                if (hit) {
+                                    this.toggleVertexInfo(this.getCanonicalVertexInfo(hit.layer, hit.pts, hit.isPolygon, hit.isMarker, hit.index));
+                                }
+                            }
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+                        if (this.pendingClick) {
+                            const pc = this.pendingClick;
+                            this.pendingClick = null;
+                            if (Math.hypot(e.clientX - pc.startX, e.clientY - pc.startY) <= 5) {
+                                const hit = findClosestVertexHit(pc.latlng, getEditableVectorLayers(true), 20);
+                                if (hit) {
+                                    this.toggleVertexInfo(this.getCanonicalVertexInfo(hit.layer, hit.pts, hit.isPolygon, hit.isMarker, hit.index));
+                                }
+                            }
+                        }
+                    }
+                };
+
+                const customTools = [splitTool, mergeTool, parallelTool, offsetTool, movePointsTool];
                 const disableCustomTools = (exceptTool = null) => {
                     for (const tool of customTools) {
                         if (tool !== exceptTool && tool.active) tool.disable();
@@ -4402,6 +4876,12 @@
                     else offsetTool.enable();
                 });
 
+                L.DomEvent.on(movePtsBtn, 'click', (e) => {
+                    L.DomEvent.preventDefault(e);
+                    if (movePointsTool.active) movePointsTool.disable();
+                    else movePointsTool.enable();
+                });
+
                 // Wire mutual exclusion with draw3PR, Geoman modes, and Escape
                 const origDraw3PREnable = draw3PR.enable;
                 draw3PR.enable = function() {
@@ -4409,11 +4889,9 @@
                     origDraw3PREnable.call(this);
                 };
                 map.on('pm:drawstart', () => {
-                    map.getContainer().classList.remove('pm-compact-edit-vertices');
                     disableCustomTools();
                 });
                 map.on('pm:globaleditmodetoggled', (e) => {
-                    map.getContainer().classList.toggle('pm-compact-edit-vertices', !!(e && e.enabled));
                     if (e && e.enabled) disableCustomTools();
                 });
                 map.on('pm:globaldragmodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
@@ -4774,6 +5252,62 @@
             return getAllLeafLayers(group).includes(targetLayer);
         }
 
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function getLayerBaseType(layer) {
+            if (layer instanceof L.Polygon) return 'Polygon';
+            if (layer instanceof L.Polyline) return 'Line';
+            return 'Marker';
+        }
+
+        function getNextSequentialName(existingNames, prefix) {
+            const used = new Set();
+            let maxNum = 0;
+            const regex = new RegExp(`^${prefix}\\s+(\\d+)$`, 'i');
+            existingNames.forEach(raw => {
+                const trimmed = String(raw || '').trim();
+                if (!trimmed) return;
+                used.add(trimmed.toLowerCase());
+                const m = trimmed.match(regex);
+                if (m) {
+                    const n = parseInt(m[1], 10);
+                    if (n > maxNum) maxNum = n;
+                }
+            });
+            let candidate = maxNum + 1;
+            while (used.has(`${prefix} ${candidate}`.toLowerCase())) {
+                candidate++;
+            }
+            return `${prefix} ${candidate}`;
+        }
+
+        function ensureSubLayerPropsName(layer, shape) {
+            if (!layer) return '';
+            const existing = (layer.feature && layer.feature.properties && typeof layer.feature.properties.name === 'string')
+                ? layer.feature.properties.name.trim()
+                : '';
+            if (existing) return existing;
+
+            const layerType = getLayerBaseType(layer);
+            const peerLayers = shape && shape.layerGroup
+                ? getAllLeafLayers(shape.layerGroup).filter(l => l !== layer && getLayerBaseType(l) === layerType)
+                : [];
+            const peerNames = peerLayers.map(l => (l.feature && l.feature.properties && l.feature.properties.name) ? l.feature.properties.name : '');
+            const assigned = getNextSequentialName(peerNames, layerType);
+
+            if (!layer.feature) layer.feature = { type: "Feature", properties: {} };
+            if (!layer.feature.properties) layer.feature.properties = {};
+            layer.feature.properties.name = assigned;
+            return assigned;
+        }
+
         function syncShapeFeatureOrder(shape, newItemsMode = 'front') {
             if (!shape || !shape.layerGroup) return [];
             const leafLayers = getAllLeafLayers(shape.layerGroup);
@@ -4786,9 +5320,13 @@
                 ? shape.featureOrder.filter(id => byId.has(id))
                 : [];
             const existingSet = new Set(existingOrder);
-            const missingIds = leafLayers
-                .filter(l => !existingSet.has(l._leaflet_id))
-                .map(l => l._leaflet_id);
+            const missingLayers = leafLayers.filter(l => !existingSet.has(l._leaflet_id));
+
+            // Persist sequential default names in source/creation order so adding new features on top never renumbers existing ones
+            existingOrder.forEach(id => ensureSubLayerPropsName(byId.get(id), shape));
+            missingLayers.forEach(l => ensureSubLayerPropsName(l, shape));
+
+            const missingIds = missingLayers.map(l => l._leaflet_id);
 
             if (missingIds.length > 0) {
                 if (newItemsMode === 'import') {
@@ -5603,7 +6141,7 @@
 
             if (targetId === 'new') {
                 const nameInput = document.getElementById('shape-name').value.trim();
-                const shapeName = nameInput !== '' ? nameInput : `Shape ${savedShapesData.length + 1}`;
+                const shapeName = nameInput !== '' ? nameInput : getNextSequentialName(savedShapesData.map(s => s.name), 'Shape');
                 
                 const geojsonData = activeDrawnLayers.toGeoJSON();
                 activeDrawnLayers.clearLayers();
@@ -5685,16 +6223,12 @@
                     subLayersHtml = '<div style="margin: 8px 0; padding: 5px 8px; background: #eee; border-radius: 4px;">';
                     subLayersHtml += `<div style="font-size: 12px; color: #555; margin-bottom: 5px; font-weight: bold;">${layers.length > 1 ? 'Grouped features' : 'Features'}</div>`;
                     layers.forEach((layer, index) => {
-                        let layerName = (layer.feature && layer.feature.properties && layer.feature.properties.name) ? layer.feature.properties.name : null;
-                        if (!layerName) {
-                            const layerType = layer instanceof L.Polygon ? 'Polygon' : (layer instanceof L.Polyline ? 'Line' : 'Marker');
-                            layerName = `${layerType} ${index + 1}`;
-                        }
+                        const layerName = ensureSubLayerPropsName(layer, shape);
                         const subId = layer._leaflet_id;
                         const layerColor = (layer.options && layer.options.color) ? layer.options.color : (shape.color || '#ff2a00');
                         subLayersHtml += `
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 13px; gap: 2px;">
-                                <span style="flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px;">${layerName}</span>
+                                <span onclick="renameSubLayer(${shape.id}, ${subId})" style="flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px; cursor: pointer;" title="Click to rename">${escapeHtml(layerName)}</span>
                                 ${buildOrderButtonsHtml(`moveSubLayerOrder(${shape.id}, ${subId}`, index, layers.length, 'part')}
                                 <button onclick="renameSubLayer(${shape.id}, ${subId})" style="background:none; border:none; cursor:pointer; padding:0 2px; font-size: 13px; flex-shrink:0;" title="Rename part">✏️</button>
                                 <button onclick="duplicateSubLayer(${shape.id}, ${subId})" style="background:none; border:none; cursor:pointer; padding:0 2px; font-size: 13px; flex-shrink:0;" title="Duplicate part">📋</button>
@@ -5708,7 +6242,7 @@
 
                 itemDiv.innerHTML = `
                     <div class="saved-item-header">
-                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 6px;">${shape.name}</span>
+                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 6px;">${escapeHtml(shape.name)}</span>
                         ${buildOrderButtonsHtml(`moveShapeOrder(${shape.id}`, shapeIndex, savedShapesData.length, 'layer')}
                     </div>
                     ${subLayersHtml}
@@ -5768,13 +6302,19 @@
             const layer = getAllLeafLayers(shape.layerGroup).find(l => l._leaflet_id === layerId);
             if (!layer) return;
 
-            const currentName = (layer.feature && layer.feature.properties && layer.feature.properties.name) ? layer.feature.properties.name : '';
+            const currentName = ensureSubLayerPropsName(layer, shape);
             const newName = prompt("Enter name for this part:", currentName);
             
             if (newName !== null) {
                 if (!layer.feature) layer.feature = { type: "Feature", properties: {} };
                 if (!layer.feature.properties) layer.feature.properties = {};
-                layer.feature.properties.name = newName.trim();
+                const trimmed = newName.trim();
+                if (trimmed === '') {
+                    delete layer.feature.properties.name;
+                    ensureSubLayerPropsName(layer, shape);
+                } else {
+                    layer.feature.properties.name = trimmed;
+                }
                 renderSavedList();
             }
         };
