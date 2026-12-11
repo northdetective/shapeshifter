@@ -5245,6 +5245,7 @@
 
                 const offsetTool = {
                     active: false,
+                    mode: 'reshape', // 'reshape' | 'new'
                     refStart: null,
                     refEnd: null,
                     refFlip: false,
@@ -5261,6 +5262,7 @@
                         disableCustomTools(this);
                         disableAllDrawEditModes();
                         this.active = true;
+                        this.mode = 'reshape';
                         this.resetSelection();
                         map._container.style.cursor = 'crosshair';
                         map.on('mousemove', this.onMouseMove, this);
@@ -5283,6 +5285,21 @@
                         this.btnNode.style.backgroundColor = '';
                     },
 
+                    toggleMode: function() {
+                        const nextMode = this.mode === 'reshape' ? 'new' : 'reshape';
+                        this.revertAdjust();
+                        this.mode = nextMode;
+                        this.targetStart = null;
+                        this.targetEnd = null;
+                        this.customNotice = null;
+                        if (nextMode === 'new' && this.refStart && this.refEnd) {
+                            this.startNewCurveSession();
+                        } else {
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                        }
+                    },
+
                     resetSelection: function(updateUi = true) {
                         this.revertAdjust();
                         this.refStart = null;
@@ -5302,6 +5319,10 @@
 
                     revertAdjust: function() {
                         if (!this.adjustSession) return;
+                        if (this.adjustSession.isNewCurve) {
+                            this.adjustSession = null;
+                            return;
+                        }
                         const { targetLayer, targetPathAddr, targetIsPolygon, targetIndices, origTargetLatLngs } = this.adjustSession;
                         const livePts = resolveLayerPathByAddress(targetLayer, targetPathAddr) || this.adjustSession.targetPts;
                         for (let j = 0; j < targetIndices.length; j++) {
@@ -5339,6 +5360,36 @@
                         };
                     },
 
+                    startNewCurveSession: function() {
+                        this.revertAdjust();
+                        const refRun = this.getRunPoints(this.refStart, this.refEnd, this.refFlip);
+                        if (!refRun || refRun.indices.length < 2) return false;
+
+                        const projZoom = map.getZoom();
+                        const refProjPts = refRun.latlngs.map(ll => map.project(ll, projZoom));
+                        let refArcLen = 0;
+                        for (let i = 1; i < refProjPts.length; i++) {
+                            refArcLen += Math.hypot(refProjPts[i].x - refProjPts[i - 1].x, refProjPts[i].y - refProjPts[i - 1].y);
+                        }
+                        const maxAbsOffset = Math.max(refArcLen * 0.75, 120);
+                        const initSliderVal = 20;
+
+                        this.adjustSession = {
+                            isNewCurve: true,
+                            projZoom,
+                            refLayer: this.refStart.layer,
+                            refProjPts,
+                            refLatLngs: refRun.latlngs,
+                            maxAbsOffset,
+                            sliderVal: initSliderVal,
+                            previewLatLngs: []
+                        };
+                        this.applySliderValue(initSliderVal);
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                        return true;
+                    },
+
                     startAdjustSession: function() {
                         this.revertAdjust();
                         const refRun = this.getRunPoints(this.refStart, this.refEnd, this.refFlip);
@@ -5354,6 +5405,7 @@
                         const targetPathAddr = getLayerPathAddress(this.targetStart.layer, this.targetStart.pts);
 
                         this.adjustSession = {
+                            isNewCurve: false,
                             projZoom,
                             refLayer: this.refStart.layer,
                             refPathAddr,
@@ -5381,6 +5433,14 @@
                     applySliderValue: function(sliderVal) {
                         if (!this.adjustSession) return;
                         this.adjustSession.sliderVal = sliderVal;
+                        if (this.adjustSession.isNewCurve) {
+                            const { projZoom, refProjPts, maxAbsOffset } = this.adjustSession;
+                            const offsetDist = (sliderVal / 100) * maxAbsOffset;
+                            const offsetProj = computeCurveOffsetPoints(refProjPts, offsetDist);
+                            this.adjustSession.previewLatLngs = offsetProj.map(pt => map.unproject(L.point(pt.x, pt.y), projZoom));
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
                         const {
                             projZoom, refProjPts, targetOrigProjPts, maxAbsOffset,
                             targetLayer, targetPathAddr, targetIsPolygon, targetIndices
@@ -5409,6 +5469,23 @@
 
                     commitAndClose: function() {
                         if (!this.adjustSession) return;
+                        if (this.adjustSession.isNewCurve) {
+                            const pts = (this.adjustSession.previewLatLngs || []).map(ll => L.latLng(ll.lat, ll.lng));
+                            const refLayer = this.adjustSession.refLayer;
+                            this.adjustSession = null;
+                            if (pts.length >= 2) {
+                                const color = (refLayer && refLayer.options && refLayer.options.color) || '#3388ff';
+                                const newLayer = L.polyline(pts, {
+                                    color,
+                                    weight: (refLayer && refLayer.options && refLayer.options.weight) || 4,
+                                    opacity: (refLayer && refLayer.options && refLayer.options.opacity !== undefined) ? refLayer.options.opacity : 1
+                                });
+                                map.fire('pm:create', { shape: 'Line', layer: newLayer });
+                            }
+                            applyVectorDrawOrder();
+                            this.disable();
+                            return;
+                        }
                         this.adjustSession = null; // Prevent revert in disable()
                         applyVectorDrawOrder();
                         this.disable();
@@ -5417,19 +5494,33 @@
                     updatePrompt: function() {
                         if (!this.active) return;
                         const hasAny = !!(this.refStart || this.refEnd || this.targetStart || this.targetEnd);
+                        const modeBtn = {
+                            label: this.mode === 'reshape' ? 'Mode: change current curve' : 'Mode: new offset curve',
+                            bg: this.mode === 'reshape' ? '#0284c7' : '#7c3aed',
+                            onClick: () => this.toggleMode()
+                        };
                         if (this.adjustSession) {
+                            const msg = this.adjustSession.isNewCurve
+                                ? 'Offset curve (new line): adjust offset distance, then click Create'
+                                : 'Offset / match curve: adjust offset, then click Apply';
                             const extra = {
                                 sliderValue: this.adjustSession.sliderVal,
                                 onSliderInput: (val) => this.applySliderValue(val),
-                                onApply: () => this.commitAndClose()
+                                applyLabel: this.adjustSession.isNewCurve ? 'Create' : 'Apply',
+                                onApply: () => this.commitAndClose(),
+                                buttons: [modeBtn]
                             };
-                            showToolPrompt('Offset / match curve: adjust offset', () => this.disable(), () => this.resetSelection(), extra);
+                            showToolPrompt(msg, () => this.disable(), () => this.resetSelection(), extra);
                             return;
                         }
 
                         let msg = '';
                         if (this.customNotice) {
                             msg = this.customNotice;
+                        } else if (this.mode === 'new') {
+                            msg = !this.refStart
+                                ? 'Offset curve (1/2): select start point of curve to offset'
+                                : 'Offset curve (2/2): select end point of curve to offset';
                         } else if (!this.refStart) {
                             msg = 'Offset / match curve (1/4): select start point of reference curve';
                         } else if (!this.refEnd) {
@@ -5439,7 +5530,7 @@
                         } else {
                             msg = 'Offset / match curve (4/4): select end point of curve to reshape';
                         }
-                        showToolPrompt(msg, () => this.disable(), hasAny ? () => this.resetSelection() : null);
+                        showToolPrompt(msg, () => this.disable(), hasAny ? () => this.resetSelection() : null, { buttons: [modeBtn] });
                     },
 
                     buildOverlaySpec: function() {
@@ -5463,6 +5554,16 @@
                             if (previewRef && previewRef.latlngs.length >= 2) {
                                 subPaths.push({ points: previewRef.latlngs, color: '#00d4ff', weight: 3.5, opacity: 0.65, dash: [5, 4] });
                             }
+                        }
+
+                        if (this.adjustSession && this.adjustSession.isNewCurve) {
+                            const pPts = this.adjustSession.previewLatLngs || [];
+                            if (pPts.length >= 2) {
+                                subPaths.push({ points: pPts, color: '#22c55e', weight: 4.5, opacity: 0.95 });
+                                markers.push({ latlng: pPts[0], radius: 6, color: '#15803d', fill: '#86efac', weight: 2 });
+                                markers.push({ latlng: pPts[pPts.length - 1], radius: 6, color: '#15803d', fill: '#86efac', weight: 2 });
+                            }
+                            return { layers, subPaths, markers };
                         }
 
                         const liveAdjustTargetPts = this.adjustSession
@@ -5509,6 +5610,8 @@
 
                     onClick: function(e) {
                         if (this.adjustSession) return;
+                        const origEv = e && e.originalEvent;
+                        if (origEv && origEv.target && origEv.target.closest && origEv.target.closest('#tool-prompt-banner, .leaflet-control')) return;
                         const layers = getEditableVectorLayers(true);
                         const hit = findClosestVertexHit(e.latlng, layers, 20);
                         this.customNotice = null;
@@ -5528,19 +5631,27 @@
 
                         if (!this.refEnd) {
                             if (hit.layer !== this.refStart.layer || hit.pts !== this.refStart.pts) {
-                                this.customNotice = 'Offset / match curve (2/4): select an end point on the same line/shape as R1';
+                                this.customNotice = this.mode === 'new'
+                                    ? 'Offset curve (2/2): select an end point on the same line/shape as R1'
+                                    : 'Offset / match curve (2/4): select an end point on the same line/shape as R1';
                                 this.updatePrompt();
                                 return;
                             }
                             const run = this.getRunPoints(this.refStart, hit, this.refFlip);
                             if (!run || run.indices.length < 2) {
-                                this.customNotice = 'Offset / match curve (2/4): select a distinct end point (at least 2 points)';
+                                this.customNotice = this.mode === 'new'
+                                    ? 'Offset curve (2/2): select a distinct end point (at least 2 points)'
+                                    : 'Offset / match curve (2/4): select a distinct end point (at least 2 points)';
                                 this.updatePrompt();
                                 return;
                             }
                             this.refEnd = hit;
-                            this.updatePrompt();
-                            toolOverlay.scheduleRedraw();
+                            if (this.mode === 'new') {
+                                this.startNewCurveSession();
+                            } else {
+                                this.updatePrompt();
+                                toolOverlay.scheduleRedraw();
+                            }
                             return;
                         }
 
