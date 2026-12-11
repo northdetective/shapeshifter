@@ -5596,12 +5596,6 @@
                             for (const entry of this.selectedMap.values()) {
                                 const cur = this.resolveEntryLatLng(entry);
                                 if (!cur) continue;
-                                if (!this.sessionInitialCoords.has(entry.key)) {
-                                    this.sessionInitialCoords.set(entry.key, {
-                                        entry,
-                                        origLatLng: L.latLng(cur.lat, cur.lng)
-                                    });
-                                }
                                 items.push({
                                     entry,
                                     startProj: map.project(cur)
@@ -5609,6 +5603,10 @@
                             }
                             this.dragSession = {
                                 originProj: map.project(latlng),
+                                startClientX: e.clientX,
+                                startClientY: e.clientY,
+                                clickedEntry: selectedHit.entry,
+                                didDrag: false,
                                 items
                             };
                             map.getContainer().style.cursor = 'grabbing';
@@ -5643,6 +5641,23 @@
                     onDocMouseMove: function(e) {
                         if (!this.active) return;
                         if (this.dragSession) {
+                            if (!this.dragSession.didDrag) {
+                                if (Math.hypot(e.clientX - this.dragSession.startClientX, e.clientY - this.dragSession.startClientY) <= 4) {
+                                    return;
+                                }
+                                this.dragSession.didDrag = true;
+                                for (const item of this.dragSession.items) {
+                                    if (!this.sessionInitialCoords.has(item.entry.key)) {
+                                        const cur = this.resolveEntryLatLng(item.entry);
+                                        if (cur) {
+                                            this.sessionInitialCoords.set(item.entry.key, {
+                                                entry: item.entry,
+                                                origLatLng: L.latLng(cur.lat, cur.lng)
+                                            });
+                                        }
+                                    }
+                                }
+                            }
                             const containerPt = this.eventToContainerPoint(e);
                             const curLatLng = map.containerPointToLatLng(containerPt);
                             const deltaProj = map.project(curLatLng).subtract(this.dragSession.originProj);
@@ -5664,9 +5679,15 @@
                     onDocMouseUp: function(e) {
                         if (!this.active) return;
                         if (this.dragSession) {
+                            const ds = this.dragSession;
                             this.cleanupInteractionDrag();
-                            map.getContainer().style.cursor = this.boxSelectMode ? 'crosshair' : 'grab';
-                            toolOverlay.scheduleRedraw();
+                            if (!ds.didDrag && ds.clickedEntry) {
+                                this.toggleVertexInfo(ds.clickedEntry);
+                                map.getContainer().style.cursor = this.boxSelectMode ? 'crosshair' : 'pointer';
+                            } else {
+                                map.getContainer().style.cursor = this.boxSelectMode ? 'crosshair' : 'grab';
+                                toolOverlay.scheduleRedraw();
+                            }
                             return;
                         }
                         if (this.boxDrag) {
@@ -6389,6 +6410,9 @@
                     selectedLayer: null,
                     hoverLayer: null,
                     origCoords: null,
+                    modifiedInPlace: false,
+                    createdCopies: [],
+                    _committed: false,
                     axisP1: null,
                     hoverLatLng: null,
                     keepCopy: false,
@@ -6399,6 +6423,7 @@
                         disableCustomTools(this);
                         disableAllDrawEditModes();
                         this.active = true;
+                        this._committed = false;
                         this.resetSelection(false);
                         this.keepCopy = false;
                         map._container.style.cursor = 'pointer';
@@ -6411,7 +6436,11 @@
                     },
 
                     disable: function() {
+                        if (!this._committed) {
+                            this.revertUncommitted();
+                        }
                         this.active = false;
+                        this._committed = false;
                         this.resetSelection(false);
                         toolOverlay.setProvider(null);
                         hideToolPrompt();
@@ -6489,6 +6518,7 @@
                                 clone.feature = { type: 'Feature', properties: srcProps };
                                 L.stamp(clone);
                                 owner.container.addLayer(clone);
+                                this.createdCopies.push({ clone, owner });
                                 if (owner.type === 'saved' && owner.shape) {
                                     syncShapeFeatureOrder(owner.shape, 'front');
                                 }
@@ -6496,6 +6526,7 @@
                                 renderSavedList();
                             }
                         } else {
+                            this.modifiedInPlace = true;
                             this.restoreLayerCoords(this.selectedLayer, mirrored);
                         }
                         this.axisP1 = null;
@@ -6525,10 +6556,38 @@
                         this.applyMirrorAxis(a1, a2);
                     },
 
+                    revertUncommitted: function() {
+                        if (this.modifiedInPlace && this.selectedLayer && this.origCoords) {
+                            this.restoreLayerCoords(this.selectedLayer, this.origCoords);
+                        }
+                        this.modifiedInPlace = false;
+                        if (this.createdCopies && this.createdCopies.length > 0) {
+                            let listChanged = false;
+                            for (const item of this.createdCopies) {
+                                if (!item || !item.clone) continue;
+                                if (item.owner && item.owner.container) {
+                                    removeLayerFromGroup(item.owner.container, item.clone);
+                                    if (item.owner.type === 'saved' && item.owner.shape) {
+                                        syncShapeFeatureOrder(item.owner.shape);
+                                        listChanged = true;
+                                    }
+                                }
+                                if (map.hasLayer(item.clone)) map.removeLayer(item.clone);
+                            }
+                            this.createdCopies = [];
+                            if (listChanged) {
+                                applyVectorDrawOrder();
+                                renderSavedList();
+                            }
+                        }
+                    },
+
                     resetSelection: function(updateUi = true) {
                         this.selectedLayer = null;
                         this.hoverLayer = null;
                         this.origCoords = null;
+                        this.modifiedInPlace = false;
+                        this.createdCopies = [];
                         this.axisP1 = null;
                         this.hoverLatLng = null;
                         if (updateUi) {
@@ -6538,10 +6597,13 @@
                         }
                     },
 
+                    commitAndClose: function() {
+                        this._committed = true;
+                        this.disable();
+                    },
+
                     cancelAndRevert: function() {
-                        if (this.selectedLayer && this.origCoords && !this.keepCopy) {
-                            this.restoreLayerCoords(this.selectedLayer, this.origCoords);
-                        }
+                        this._committed = false;
                         this.disable();
                     },
 
@@ -6550,7 +6612,7 @@
                         if (!this.selectedLayer) {
                             showToolPrompt(
                                 'Mirror / flip: click a polygon, polyline, or marker to mirror',
-                                () => this.disable()
+                                () => this.cancelAndRevert()
                             );
                             return;
                         }
@@ -6570,14 +6632,12 @@
                             }
                         ];
                         showToolPrompt(msg, () => this.cancelAndRevert(), () => {
-                            if (this.selectedLayer && this.origCoords && !this.keepCopy) {
-                                this.restoreLayerCoords(this.selectedLayer, this.origCoords);
-                            }
+                            this.revertUncommitted();
                             this.resetSelection();
                         }, {
                             applyLabel: 'Done',
                             resetLabel: 'Pick other',
-                            onApply: () => this.disable(),
+                            onApply: () => this.commitAndClose(),
                             buttons
                         });
                     },
@@ -7165,6 +7225,10 @@
                     if (e.key === 'Escape') {
                         if (inlineArcController.isDrawing() && inlineArcController.active) {
                             inlineArcController.cancelArcSubMode(true);
+                            return;
+                        }
+                        if (mirrorTool.active) {
+                            mirrorTool.cancelAndRevert();
                             return;
                         }
                         if (draw3PR.active) draw3PR.disable();
