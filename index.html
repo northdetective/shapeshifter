@@ -3949,6 +3949,7 @@
                     try { if (map.pm.globalDragModeEnabled()) map.pm.disableGlobalDragMode(); } catch (e) {}
                     try { if (map.pm.globalRemovalModeEnabled()) map.pm.disableGlobalRemovalMode(); } catch (e) {}
                     try { if (map.pm.globalRotateModeEnabled()) map.pm.disableGlobalRotateMode(); } catch (e) {}
+                    try { if (typeof map.pm.globalCutModeEnabled === 'function' && map.pm.globalCutModeEnabled()) map.pm.disableGlobalCutMode(); } catch (e) {}
                 }
 
                 // Dedicated high-zIndex canvas overlay so vertex points & selection highlights always render on top of shapes and images
@@ -4397,11 +4398,14 @@
                 const arcBtn = createCustomToolbarButton('Draw arc (start, end, point on arc)', arcSvg);
                 const continueLineBtn = createCustomToolbarButton('Continue line', continueLineSvg);
                 moreToolsGroup.insertBefore(continueLineBtn.parentNode, btnContainer);
+                moreToolsGroup.insertBefore(arcBtn.parentNode, btnContainer);
                 const mirrorBtn = createCustomToolbarButton('Mirror / flip layer', mirrorSvg);
                 const measureBtn = createCustomToolbarButton('Measure area or length', measureSvg);
 
                 const splitTool = {
                     active: false,
+                    mode: 'single', // 'single' | 'multi'
+                    splitCount: 0,
                     hoverPoint: null,
                     btnNode: splitBtn,
 
@@ -4410,13 +4414,15 @@
                         disableCustomTools(this);
                         disableAllDrawEditModes();
                         this.active = true;
+                        this.mode = 'single';
+                        this.splitCount = 0;
                         this.hoverPoint = null;
                         map._container.style.cursor = 'crosshair';
                         map.on('mousemove', this.onMouseMove, this);
                         map.on('click', this.onClick, this);
                         this.btnNode.parentNode.classList.add('active');
                         this.btnNode.style.backgroundColor = '#e0e0e0';
-                        showToolPrompt('Split polyline: click on a line or vertex point to split', () => this.disable());
+                        this.updatePrompt();
                         toolOverlay.setProvider(() => ({
                             layers: getAllEditablePolylines(),
                             markers: this.hoverPoint ? [{ latlng: this.hoverPoint, radius: 6.5, color: '#ff2a00', fill: '#ffffff', weight: 2.5 }] : []
@@ -4425,6 +4431,7 @@
 
                     disable: function() {
                         this.active = false;
+                        this.splitCount = 0;
                         this.hoverPoint = null;
                         toolOverlay.setProvider(null);
                         hideToolPrompt();
@@ -4435,6 +4442,34 @@
                         this.btnNode.style.backgroundColor = '';
                     },
 
+                    toggleMode: function() {
+                        this.mode = this.mode === 'single' ? 'multi' : 'single';
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    updatePrompt: function() {
+                        if (!this.active) return;
+                        const modeBtn = {
+                            label: this.mode === 'single' ? 'Mode: single cut' : 'Mode: multipoint cuts',
+                            bg: this.mode === 'single' ? '#0284c7' : '#7c3aed',
+                            onClick: () => this.toggleMode()
+                        };
+                        if (this.mode === 'multi') {
+                            const countText = this.splitCount > 0 ? ` (${this.splitCount} cut${this.splitCount === 1 ? '' : 's'} made)` : '';
+                            const msg = `Split polyline (multipoint)${countText}: click points to split, then press ENTER`;
+                            showToolPrompt(msg, () => this.disable(), null, {
+                                applyLabel: 'Done',
+                                onApply: () => this.disable(),
+                                buttons: [modeBtn]
+                            });
+                        } else {
+                            showToolPrompt('Split polyline: click on a line or vertex point to split', () => this.disable(), null, {
+                                buttons: [modeBtn]
+                            });
+                        }
+                    },
+
                     onMouseMove: function(e) {
                         const hit = findClosestPolylineHit(e.latlng, 20);
                         this.hoverPoint = hit ? hit.splitLatLng : null;
@@ -4442,6 +4477,9 @@
                     },
 
                     onClick: function(e) {
+                        const origEv = e && e.originalEvent;
+                        if (origEv && origEv.target && origEv.target.closest && origEv.target.closest('#tool-prompt-banner, .leaflet-control')) return;
+
                         const hit = findClosestPolylineHit(e.latlng, 20);
                         if (!hit) return;
 
@@ -4508,7 +4546,14 @@
                         }
 
                         renderSavedList();
-                        this.disable();
+                        if (this.mode === 'multi') {
+                            this.splitCount++;
+                            this.hoverPoint = null;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                        } else {
+                            this.disable();
+                        }
                     }
                 };
 
@@ -4551,19 +4596,19 @@
                         if (!this.active) return;
                         let msg = '';
                         if (!this.pair1A) {
-                            msg = 'Merge polylines (1/4): click 1st endpoint of 1st pair';
+                            msg = 'Merge polylines (pair A): click point A1';
                         } else if (!this.pair1B) {
-                            msg = 'Merge polylines (2/4): click 2nd endpoint to join with end 1';
+                            msg = 'Merge polylines (pair A): click point A2 to merge with A1';
                         } else if (!this.pair2A) {
-                            msg = 'Merge polylines (3/4): click 1st endpoint of 2nd pair (or click Merge 1 pair)';
+                            msg = 'Merge polylines (pair B): click point B1 (or click Merge pair A)';
                         } else {
-                            msg = 'Merge polylines (4/4): click remaining endpoint to close loop';
+                            msg = 'Merge polylines (pair B): click point B2 to merge with B1 and close loop';
                         }
                         const hasAny = !!(this.pair1A || this.pair1B || this.pair2A);
                         const buttons = [];
                         if (this.pair1A && this.pair1B) {
                             buttons.push({
-                                label: 'Merge 1 pair',
+                                label: 'Merge pair A',
                                 bg: '#16a34a',
                                 onClick: () => this.commitMerge(false)
                             });
@@ -4803,19 +4848,19 @@
 
                         if (this.pair1A) {
                             highlights.push({ layer: this.pair1A.layer, color: '#00d4ff', weight: 8, opacity: 0.75 });
-                            markers.push({ latlng: this.pair1A.latlng, radius: 8.5, color: '#0284c7', fill: '#38bdf8', weight: 2.5, label: 'End 1' });
+                            markers.push({ latlng: this.pair1A.latlng, radius: 8.5, color: '#0284c7', fill: '#38bdf8', weight: 2.5, label: 'A1' });
                         }
                         if (this.pair1B) {
                             highlights.push({ layer: this.pair1B.layer, color: '#a855f7', weight: 8, opacity: 0.75 });
-                            markers.push({ latlng: this.pair1B.latlng, radius: 8.5, color: '#7c3aed', fill: '#c4b5fd', weight: 2.5, label: 'End 2' });
+                            markers.push({ latlng: this.pair1B.latlng, radius: 8.5, color: '#7c3aed', fill: '#c4b5fd', weight: 2.5, label: 'A2' });
                             lines.push({ a: this.pair1A.latlng, b: this.pair1B.latlng, color: '#22c55e', weight: 3.5 });
                         }
                         if (this.pair2A) {
-                            markers.push({ latlng: this.pair2A.latlng, radius: 8.5, color: '#d97706', fill: '#fde047', weight: 2.5, label: 'End 3' });
+                            markers.push({ latlng: this.pair2A.latlng, radius: 8.5, color: '#d97706', fill: '#fde047', weight: 2.5, label: 'B1' });
                         }
 
                         if (this.hoverEndpoint) {
-                            const lbl = !this.pair1A ? 'End 1' : (!this.pair1B ? 'End 2' : (!this.pair2A ? 'End 3' : 'End 4'));
+                            const lbl = !this.pair1A ? 'A1' : (!this.pair1B ? 'A2' : (!this.pair2A ? 'B1' : 'B2'));
                             if (!this.pair1A) {
                                 highlights.push({ layer: this.hoverEndpoint.layer, color: '#fbbf24', weight: 7, opacity: 0.65 });
                             } else if (!this.pair1B && this.hoverEndpoint.layer !== this.pair1A.layer) {
@@ -7647,6 +7692,37 @@
                     }
                 });
                 map.on('pm:globalrotatemodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
+                function finishActiveDrawBeforeExit() {
+                    const drawMap = map && map.pm && map.pm.Draw;
+                    const drawInst = (inlineArcController.isDrawing() && inlineArcController.drawInst) ||
+                        (drawMap && Object.values(drawMap).find(d => d && (typeof d.enabled === 'function' ? d.enabled() : d._enabled))) ||
+                        null;
+                    if (!drawInst) return false;
+                    const isActive = typeof drawInst.enabled === 'function' ? drawInst.enabled() : !!drawInst._enabled;
+                    if (!isActive) return false;
+
+                    const shape = drawInst._shape || (drawMap && drawInst === drawMap.Polygon ? 'Polygon' : 'Line');
+                    const rawCoords = (drawInst._layer && typeof drawInst._layer.getLatLngs === 'function')
+                        ? drawInst._layer.getLatLngs()
+                        : [];
+                    const pts = (rawCoords && Array.isArray(rawCoords[0])) ? rawCoords[0] : rawCoords;
+                    const minPts = shape === 'Polygon' ? 3 : 2;
+
+                    inlineArcController.cancelArcSubMode(false);
+                    if (pts && pts.length >= minPts && typeof drawInst._finishShape === 'function') {
+                        inlineArcController._bypassFinish = true;
+                        try {
+                            drawInst._finishShape();
+                            return true;
+                        } catch (err) {
+                            console.warn('Finish draw on Escape failed:', err);
+                        } finally {
+                            inlineArcController._bypassFinish = false;
+                        }
+                    }
+                    return false;
+                }
+
                 document.addEventListener('keydown', (e) => {
                     const tag = e.target && e.target.tagName;
                     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
@@ -7674,6 +7750,11 @@
                             return;
                         }
                     }
+                    if (!typing && e.key === 'Enter' && splitTool.active && splitTool.mode === 'multi') {
+                        e.preventDefault();
+                        splitTool.disable();
+                        return;
+                    }
                     if (!typing && e.key === 'Enter' && mergeTool.active && mergeTool.pair1A && mergeTool.pair1B) {
                         e.preventDefault();
                         mergeTool.commitMerge(false);
@@ -7685,18 +7766,27 @@
                         return;
                     }
                     if (e.key === 'Escape') {
-                        if (inlineArcController.isDrawing() && inlineArcController.active) {
-                            inlineArcController.cancelArcSubMode(true);
-                            return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+                        if (e.target && e.target.closest && e.target.closest('#tool-prompt-banner') && typeof e.target.blur === 'function') {
+                            e.target.blur();
                         }
-                        if (mirrorTool.active) {
-                            mirrorTool.cancelAndRevert();
-                            return;
+                        finishActiveDrawBeforeExit();
+                        if (continueLineTool.active && continueLineTool.target) {
+                            continueLineTool.finish();
                         }
+                        inlineArcController.detach(true);
+                        if (mirrorTool.active) mirrorTool.cancelAndRevert();
                         if (draw3PR.active) draw3PR.disable();
                         disableCustomTools();
+                        removalHoverController.disable();
+                        disableAllDrawEditModes();
+                        toolOverlay.setProvider(null);
+                        hideToolPrompt();
+                        map._container.style.cursor = '';
                     }
-                });
+                }, true);
             }
         }, 500);
 
