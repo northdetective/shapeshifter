@@ -6416,6 +6416,19 @@
                         }
                     },
 
+                    handleCancelClick: function() {
+                        if (this.active) {
+                            this.cancelArcSubMode(true);
+                            return;
+                        }
+                        if (typeof finishActiveDrawBeforeExit === 'function') {
+                            finishActiveDrawBeforeExit();
+                        }
+                        if (this.drawInst && (typeof this.drawInst.enabled === 'function' ? this.drawInst.enabled() : this.drawInst._enabled)) {
+                            this.drawInst.disable();
+                        }
+                    },
+
                     syncStartFromLayer: function() {
                         if (!this.active || !this.isDrawing() || !this.startedFromShape) return;
                         const coords = this.drawInst._layer ? this.drawInst._layer.getLatLngs() : [];
@@ -6470,9 +6483,7 @@
                         }
 
                         const extra = this.active ? getArcSliderExtra({ buttons }) : { buttons };
-                        showToolPrompt(msg, () => {
-                            if (this.drawInst) this.drawInst.disable();
-                        }, null, extra);
+                        showToolPrompt(msg, () => this.handleCancelClick(), null, extra);
                     },
 
                     onMouseMove: function(e) {
@@ -6693,6 +6704,21 @@
                         this.disable();
                     },
 
+                    handleCancelClick: function() {
+                        if (!this.target) {
+                            this.disable();
+                            return;
+                        }
+                        if (this.arcMode) {
+                            this.arcMode = false;
+                            this.arcEnd = null;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+                        this.finish();
+                    },
+
                     updatePrompt: function() {
                         if (!this.active) return;
                         if (!this.target) {
@@ -6729,7 +6755,7 @@
                             onApply: () => this.finish(),
                             buttons
                         };
-                        showToolPrompt(msg, () => this.cancelAndRevert(), null, this.arcMode ? getArcSliderExtra(baseExtra) : baseExtra);
+                        showToolPrompt(msg, () => this.handleCancelClick(), null, this.arcMode ? getArcSliderExtra(baseExtra) : baseExtra);
                     },
 
                     buildOverlaySpec: function() {
@@ -7722,6 +7748,17 @@
                     }
                     return false;
                 }
+
+                document.addEventListener('click', (ev) => {
+                    const cancelAction = ev.target && ev.target.closest && ev.target.closest('.leaflet-pm-toolbar .action-cancel');
+                    if (!cancelAction) return;
+                    if (inlineArcController.isDrawing()) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+                        inlineArcController.handleCancelClick();
+                    }
+                }, true);
 
                 document.addEventListener('keydown', (e) => {
                     const tag = e.target && e.target.tagName;
