@@ -3769,6 +3769,9 @@
                         srcProps.name = nameOverride;
                     }
                     newLayer.feature = { type: 'Feature', properties: srcProps };
+                    if (sourceLayer && sourceLayer._origLoopSeam) {
+                        newLayer._origLoopSeam = L.latLng(sourceLayer._origLoopSeam.lat, sourceLayer._origLoopSeam.lng);
+                    }
                     return newLayer;
                 }
 
@@ -4209,7 +4212,14 @@
                                 ctx.lineCap = 'round';
                                 ctx.lineJoin = 'round';
                                 if (hl.dash) ctx.setLineDash(hl.dash);
-                                forEachLayerLatLngPath(hl.layer, (pts, isPoly) => {
+                                forEachLayerLatLngPath(hl.layer, (pts, isPoly, singleLatLng) => {
+                                    if (singleLatLng) {
+                                        const p = map.latLngToContainerPoint(singleLatLng);
+                                        ctx.beginPath();
+                                        ctx.arc(p.x, p.y, 13, 0, Math.PI * 2);
+                                        ctx.stroke();
+                                        return;
+                                    }
                                     if (!pts || pts.length < 2) return;
                                     ctx.beginPath();
                                     pts.forEach((ll, i) => {
@@ -4459,6 +4469,7 @@
                                 origName
                             );
                             opened._openedLoop = true;
+                            opened._origLoopSeam = L.latLng(pts[0].lat, pts[0].lng);
                             replaceLayerInOwner(owner, layer, [opened]);
                         } else {
                             // Ignore outer endpoints on an open line
@@ -4478,6 +4489,12 @@
                             const name2 = origName ? `${origName} (Part 2)` : null;
                             const poly1 = clonePolylineWithProps(part1, layer, name1);
                             const poly2 = clonePolylineWithProps(part2, layer, name2);
+                            const seam = layer._origLoopSeam || null;
+                            if (seam) {
+                                const hasSeam = (arr) => arr.some(p => Math.abs(p.lat - seam.lat) < 1e-6 && Math.abs(p.lng - seam.lng) < 1e-6);
+                                poly1._origLoopSeam = hasSeam(part1) ? L.latLng(seam.lat, seam.lng) : null;
+                                poly2._origLoopSeam = hasSeam(part2) ? L.latLng(seam.lat, seam.lng) : null;
+                            }
 
                             if (isMulti) {
                                 const newLayers = [poly1, poly2];
@@ -4497,8 +4514,10 @@
 
                 const mergeTool = {
                     active: false,
-                    firstLayer: null,
-                    hoverLayer: null,
+                    pair1A: null, // { layer, side: 'start' | 'end', latlng }
+                    pair1B: null,
+                    pair2A: null,
+                    hoverEndpoint: null,
                     btnNode: mergeBtn,
 
                     enable: function() {
@@ -4513,19 +4532,7 @@
                         this.btnNode.parentNode.classList.add('active');
                         this.btnNode.style.backgroundColor = '#e0e0e0';
                         this.updatePrompt();
-                        toolOverlay.setProvider(() => {
-                            const highlights = [];
-                            if (this.hoverLayer && this.hoverLayer !== this.firstLayer) {
-                                highlights.push({ layer: this.hoverLayer, color: '#fbbf24', weight: 7, opacity: 0.65 });
-                            }
-                            if (this.firstLayer) {
-                                highlights.push({ layer: this.firstLayer, color: '#00d4ff', weight: 8, opacity: 0.8 });
-                            }
-                            return {
-                                layers: getAllEditablePolylines(),
-                                highlightLayers: highlights
-                            };
-                        });
+                        toolOverlay.setProvider(() => this.buildOverlaySpec());
                     },
 
                     disable: function() {
@@ -4542,106 +4549,401 @@
 
                     updatePrompt: function() {
                         if (!this.active) return;
-                        const msg = this.firstLayer
-                            ? 'Merge polylines (2/2): click second polyline to join'
-                            : 'Merge polylines (1/2): click first polyline';
-                        showToolPrompt(msg, () => this.disable(), this.firstLayer ? () => this.clearSelection() : null);
+                        let msg = '';
+                        if (!this.pair1A) {
+                            msg = 'Merge polylines (1/4): click 1st endpoint of 1st pair';
+                        } else if (!this.pair1B) {
+                            msg = 'Merge polylines (2/4): click 2nd endpoint to join with end 1';
+                        } else if (!this.pair2A) {
+                            msg = 'Merge polylines (3/4): click 1st endpoint of 2nd pair (or click Merge 1 pair)';
+                        } else {
+                            msg = 'Merge polylines (4/4): click remaining endpoint to close loop';
+                        }
+                        const hasAny = !!(this.pair1A || this.pair1B || this.pair2A);
+                        const buttons = [];
+                        if (this.pair1A && this.pair1B) {
+                            buttons.push({
+                                label: 'Merge 1 pair',
+                                bg: '#16a34a',
+                                onClick: () => this.commitMerge(false)
+                            });
+                        }
+                        showToolPrompt(
+                            msg,
+                            () => this.disable(),
+                            hasAny ? () => this.clearSelection() : null,
+                            buttons.length > 0 ? { buttons } : null
+                        );
                     },
 
                     clearSelection: function() {
-                        this.firstLayer = null;
-                        this.hoverLayer = null;
+                        this.pair1A = null;
+                        this.pair1B = null;
+                        this.pair2A = null;
+                        this.hoverEndpoint = null;
                         this.updatePrompt();
                         toolOverlay.scheduleRedraw();
                     },
 
-                    onMouseMove: function(e) {
-                        const hit = findClosestPolylineHit(e.latlng, 20);
-                        const nextHover = hit ? hit.layer : null;
-                        if (nextHover !== this.hoverLayer) {
-                            this.hoverLayer = nextHover;
-                            toolOverlay.scheduleRedraw();
-                        }
+                    getSingleOpenPart: function(layer) {
+                        if (!layer || typeof layer.getLatLngs !== 'function') return null;
+                        const raw = layer.getLatLngs();
+                        if (Array.isArray(raw[0]) && raw.length !== 1) return { multi: true, pts: null };
+                        const pts = Array.isArray(raw[0]) ? raw[0] : raw;
+                        if (!pts || pts.length < 2) return null;
+                        return { multi: false, pts };
                     },
 
-                    onClick: function(e) {
-                        const hit = findClosestPolylineHit(e.latlng, 20);
-                        if (!hit) {
+                    getRemainingOuterEndpoints: function() {
+                        if (!this.pair1A || !this.pair1B) return [];
+                        const out = [];
+                        for (const p of [this.pair1A, this.pair1B]) {
+                            const info = this.getSingleOpenPart(p.layer);
+                            if (!info || info.multi || !info.pts) continue;
+                            const pts = info.pts;
+                            const oppSide = p.side === 'start' ? 'end' : 'start';
+                            const rawLl = oppSide === 'start' ? pts[0] : pts[pts.length - 1];
+                            out.push({ layer: p.layer, side: oppSide, latlng: L.latLng(rawLl.lat, rawLl.lng) });
+                        }
+                        return out;
+                    },
+
+                    findEndpointTarget: function(clickLatLng, maxPx = 28) {
+                        const clickPt = map.latLngToContainerPoint(clickLatLng);
+
+                        // Steps 3 & 4: pick from the remaining outer endpoints of pair1A & pair1B
+                        if (this.pair1A && this.pair1B) {
+                            const remaining = this.getRemainingOuterEndpoints();
+                            let best = null;
+                            for (const ep of remaining) {
+                                if (this.pair2A && ep.layer === this.pair2A.layer && ep.side === this.pair2A.side) continue;
+                                const dist = clickPt.distanceTo(map.latLngToContainerPoint(ep.latlng));
+                                if (dist <= Math.max(maxPx, 36) && (!best || dist < best.dist)) {
+                                    best = { layer: ep.layer, side: ep.side, latlng: ep.latlng, dist };
+                                }
+                            }
+                            if (best) return best;
+                            // Fallback: click anywhere on either line's half near its remaining endpoint
+                            if (!this.pair2A) {
+                                let bestFallback = null;
+                                for (const ep of remaining) {
+                                    const dist = clickPt.distanceTo(map.latLngToContainerPoint(ep.latlng));
+                                    if (!bestFallback || dist < bestFallback.dist) {
+                                        bestFallback = { layer: ep.layer, side: ep.side, latlng: ep.latlng, dist };
+                                    }
+                                }
+                                const lineHit = findClosestPolylineHit(clickLatLng, 20);
+                                if (lineHit && remaining.some(ep => ep.layer === lineHit.layer)) {
+                                    const ep = remaining.find(r => r.layer === lineHit.layer);
+                                    return { layer: ep.layer, side: ep.side, latlng: ep.latlng, dist: 0 };
+                                }
+                            } else {
+                                // In Step 4 there is only 1 remaining candidate endpoint; clicking that line matches it cleanly
+                                const otherEp = remaining.find(ep => !(ep.layer === this.pair2A.layer && ep.side === this.pair2A.side));
+                                if (otherEp) {
+                                    const lineHit = findClosestPolylineHit(clickLatLng, 20);
+                                    if (lineHit && lineHit.layer === otherEp.layer) {
+                                        return { layer: otherEp.layer, side: otherEp.side, latlng: otherEp.latlng, dist: 0 };
+                                    }
+                                }
+                            }
+                            return null;
+                        }
+
+                        // Steps 1 & 2
+                        const first = this.pair1A;
+                        let bestOther = null;
+                        let bestSameOpposite = null;
+
+                        for (const layer of getAllEditablePolylines()) {
+                            const info = this.getSingleOpenPart(layer);
+                            if (!info || info.multi || !info.pts) continue;
+                            const pts = info.pts;
+                            if (isClosedRing(pts) && !layer._openedLoop) continue;
+
+                            const candidates = [
+                                { side: 'start', latlng: L.latLng(pts[0].lat, pts[0].lng) },
+                                { side: 'end', latlng: L.latLng(pts[pts.length - 1].lat, pts[pts.length - 1].lng) }
+                            ];
+
+                            for (const ep of candidates) {
+                                const dist = clickPt.distanceTo(map.latLngToContainerPoint(ep.latlng));
+                                if (dist > maxPx) continue;
+                                if (first && layer === first.layer) {
+                                    if (ep.side !== first.side && (!bestSameOpposite || dist < bestSameOpposite.dist)) {
+                                        bestSameOpposite = { layer, side: ep.side, latlng: ep.latlng, dist };
+                                    }
+                                } else if (!bestOther || dist < bestOther.dist) {
+                                    bestOther = { layer, side: ep.side, latlng: ep.latlng, dist };
+                                }
+                            }
+                        }
+
+                        if (bestOther) return bestOther;
+                        if (bestSameOpposite) return bestSameOpposite;
+
+                        const lineHit = findClosestPolylineHit(clickLatLng, 20);
+                        if (!lineHit) return null;
+                        const layer = lineHit.layer;
+                        const info = this.getSingleOpenPart(layer);
+                        if (!info || info.multi || !info.pts) return null;
+                        const pts = info.pts;
+                        if (isClosedRing(pts) && !layer._openedLoop) return null;
+
+                        const sLl = L.latLng(pts[0].lat, pts[0].lng);
+                        const eLl = L.latLng(pts[pts.length - 1].lat, pts[pts.length - 1].lng);
+                        const dS = clickPt.distanceTo(map.latLngToContainerPoint(sLl));
+                        const dE = clickPt.distanceTo(map.latLngToContainerPoint(eLl));
+                        const side = dS <= dE ? 'start' : 'end';
+                        const latlng = side === 'start' ? sLl : eLl;
+
+                        if (first && layer === first.layer && side === first.side) {
+                            return null;
+                        }
+                        return { layer, side, latlng, dist: Math.min(dS, dE) };
+                    },
+
+                    commitMerge: function(closeSecondPair) {
+                        if (!this.pair1A || !this.pair1B) return;
+                        const infoA = this.getSingleOpenPart(this.pair1A.layer);
+                        const infoB = this.getSingleOpenPart(this.pair1B.layer);
+                        if (!infoA || !infoB || !infoA.pts || !infoB.pts) {
                             this.clearSelection();
                             return;
                         }
 
-                        const clicked = hit.layer;
-                        const raw = clicked.getLatLngs();
-                        if (Array.isArray(raw[0])) {
-                            if (raw.length !== 1) {
-                                alert("Cannot merge a multi-part polyline directly. Split or separate its parts first.");
-                                return;
-                            }
-                        }
-                        const pts = Array.isArray(raw[0]) ? raw[0] : raw;
+                        const ptsA = infoA.pts.map(p => L.latLng(p.lat, p.lng));
+                        const ptsB = infoB.pts.map(p => L.latLng(p.lat, p.lng));
 
-                        if (!this.firstLayer) {
-                            if (isClosedRing(pts) && !clicked._openedLoop) {
-                                alert("Cannot merge a closed loop. Split it first to open it.");
-                                return;
-                            }
-                            this.firstLayer = clicked;
-                            this.updatePrompt();
-                            toolOverlay.scheduleRedraw();
-                            return;
-                        }
-
-                        if (clicked === this.firstLayer) {
-                            this.clearSelection();
-                            return;
-                        }
-
-                        if (isClosedRing(pts) && !clicked._openedLoop) {
-                            alert("Cannot merge a closed loop. Split it first to open it.");
-                            return;
-                        }
-
-                        const rawA = this.firstLayer.getLatLngs();
-                        const ptsA = (Array.isArray(rawA[0]) ? rawA[0] : rawA).map(p => L.latLng(p.lat, p.lng));
-                        const ptsB = pts.map(p => L.latLng(p.lat, p.lng));
-
-                        const aStart = map.project(ptsA[0]);
-                        const aEnd = map.project(ptsA[ptsA.length - 1]);
-                        const bStart = map.project(ptsB[0]);
-                        const bEnd = map.project(ptsB[ptsB.length - 1]);
-
-                        const candidates = [
-                            { dist: aEnd.distanceTo(bStart), revA: false, revB: false },
-                            { dist: aEnd.distanceTo(bEnd), revA: false, revB: true },
-                            { dist: aStart.distanceTo(bStart), revA: true, revB: false },
-                            { dist: aStart.distanceTo(bEnd), revA: true, revB: true }
-                        ];
-                        candidates.sort((c1, c2) => c1.dist - c2.dist);
-                        const best = candidates[0];
-
-                        const seqA = best.revA ? ptsA.slice().reverse() : ptsA;
-                        const seqB = best.revB ? ptsB.slice().reverse() : ptsB;
+                        const seqA = this.pair1A.side === 'start' ? ptsA.slice().reverse() : ptsA;
+                        const seqB = this.pair1B.side === 'end' ? ptsB.slice().reverse() : ptsB;
                         const joinA = seqA[seqA.length - 1];
                         const joinB = seqB[0];
-                        const sameJunction = Math.abs(joinA.lat - joinB.lat) < 1e-7 && Math.abs(joinA.lng - joinB.lng) < 1e-7;
-                        const mergedPts = seqA.concat(sameJunction ? seqB.slice(1) : seqB);
+                        const mergedPt1 = (Math.abs(joinA.lat - joinB.lat) < 1e-9 && Math.abs(joinA.lng - joinB.lng) < 1e-9)
+                            ? L.latLng(joinA.lat, joinA.lng)
+                            : L.latLng((joinA.lat + joinB.lat) / 2, (joinA.lng + joinB.lng) / 2);
+                        const mergedPts = seqA.slice(0, -1).concat([mergedPt1], seqB.slice(1));
 
-                        const ownerA = findOwnerContainer(this.firstLayer);
-                        const ownerB = findOwnerContainer(clicked);
+                        if (closeSecondPair && mergedPts.length >= 3) {
+                            const head = mergedPts[0];
+                            const tail = mergedPts[mergedPts.length - 1];
+                            const mergedPt2 = (Math.abs(head.lat - tail.lat) < 1e-9 && Math.abs(head.lng - tail.lng) < 1e-9)
+                                ? L.latLng(head.lat, head.lng)
+                                : L.latLng((head.lat + tail.lat) / 2, (head.lng + tail.lng) / 2);
+                            mergedPts[0] = mergedPt2;
+                            mergedPts[mergedPts.length - 1] = L.latLng(mergedPt2.lat, mergedPt2.lng);
+                        } else if (mergedPts.length >= 4) {
+                            const head = mergedPts[0];
+                            const tail = mergedPts[mergedPts.length - 1];
+                            if (Math.abs(head.lat - tail.lat) < 1e-7 && Math.abs(head.lng - tail.lng) < 1e-7) {
+                                mergedPts[mergedPts.length - 1] = L.latLng(head.lat, head.lng);
+                            }
+                        }
+
+                        const seamTarget = this.pair1A.layer._origLoopSeam || this.pair1B.layer._origLoopSeam || null;
+                        let finalPts = mergedPts;
+                        if (seamTarget && isClosedRing(mergedPts) && mergedPts.length >= 4) {
+                            const ring = mergedPts.slice(0, -1);
+                            let bestIdx = -1;
+                            let bestDist = Infinity;
+                            for (let i = 0; i < ring.length; i++) {
+                                const d = Math.hypot(ring[i].lat - seamTarget.lat, ring[i].lng - seamTarget.lng);
+                                if (d < bestDist) {
+                                    bestDist = d;
+                                    bestIdx = i;
+                                }
+                            }
+                            if (bestIdx > 0 && bestDist < 1e-4) {
+                                finalPts = ring.slice(bestIdx).concat(ring.slice(0, bestIdx));
+                                finalPts.push(L.latLng(finalPts[0].lat, finalPts[0].lng));
+                            }
+                        }
+
+                        const ownerA = findOwnerContainer(this.pair1A.layer);
+                        const ownerB = findOwnerContainer(this.pair1B.layer);
                         if (!ownerA || !ownerB) {
                             this.clearSelection();
                             return;
                         }
 
-                        const mergedPoly = clonePolylineWithProps(mergedPts, this.firstLayer);
-                        const oldA = this.firstLayer;
+                        const mergedPoly = clonePolylineWithProps(finalPts, this.pair1A.layer);
+                        if (seamTarget && !isClosedRing(finalPts)) {
+                            mergedPoly._origLoopSeam = L.latLng(seamTarget.lat, seamTarget.lng);
+                        } else {
+                            mergedPoly._origLoopSeam = null;
+                        }
+                        const oldA = this.pair1A.layer;
+                        const oldB = this.pair1B.layer;
                         this.clearSelection();
 
-                        replaceLayerInOwner(ownerB, clicked, []);
+                        replaceLayerInOwner(ownerB, oldB, []);
                         replaceLayerInOwner(ownerA, oldA, [mergedPoly]);
                         renderSavedList();
                         this.disable();
+                    },
+
+                    buildOverlaySpec: function() {
+                        const highlights = [];
+                        const lines = [];
+                        const markers = [];
+
+                        if (this.pair1A && this.pair1B) {
+                            for (const ep of this.getRemainingOuterEndpoints()) {
+                                markers.push({ latlng: ep.latlng, radius: 7, color: '#d97706', fill: '#fef3c7', weight: 2.2 });
+                            }
+                        } else {
+                            for (const lyr of getAllEditablePolylines()) {
+                                const info = this.getSingleOpenPart(lyr);
+                                if (!info || info.multi || !info.pts) continue;
+                                if (isClosedRing(info.pts) && !lyr._openedLoop) continue;
+                                markers.push({ latlng: info.pts[0], radius: 6.5, color: '#0284c7', fill: '#e0f2fe', weight: 2.2 });
+                                markers.push({ latlng: info.pts[info.pts.length - 1], radius: 6.5, color: '#0284c7', fill: '#e0f2fe', weight: 2.2 });
+                            }
+                        }
+
+                        if (this.pair1A) {
+                            highlights.push({ layer: this.pair1A.layer, color: '#00d4ff', weight: 8, opacity: 0.75 });
+                            markers.push({ latlng: this.pair1A.latlng, radius: 8.5, color: '#0284c7', fill: '#38bdf8', weight: 2.5, label: 'End 1' });
+                        }
+                        if (this.pair1B) {
+                            highlights.push({ layer: this.pair1B.layer, color: '#a855f7', weight: 8, opacity: 0.75 });
+                            markers.push({ latlng: this.pair1B.latlng, radius: 8.5, color: '#7c3aed', fill: '#c4b5fd', weight: 2.5, label: 'End 2' });
+                            lines.push({ a: this.pair1A.latlng, b: this.pair1B.latlng, color: '#22c55e', weight: 3.5 });
+                        }
+                        if (this.pair2A) {
+                            markers.push({ latlng: this.pair2A.latlng, radius: 8.5, color: '#d97706', fill: '#fde047', weight: 2.5, label: 'End 3' });
+                        }
+
+                        if (this.hoverEndpoint) {
+                            const lbl = !this.pair1A ? 'End 1' : (!this.pair1B ? 'End 2' : (!this.pair2A ? 'End 3' : 'End 4'));
+                            if (!this.pair1A) {
+                                highlights.push({ layer: this.hoverEndpoint.layer, color: '#fbbf24', weight: 7, opacity: 0.65 });
+                            } else if (!this.pair1B && this.hoverEndpoint.layer !== this.pair1A.layer) {
+                                highlights.push({ layer: this.hoverEndpoint.layer, color: '#fbbf24', weight: 7, opacity: 0.65 });
+                            }
+                            markers.push({
+                                latlng: this.hoverEndpoint.latlng,
+                                radius: 9.5,
+                                color: '#16a34a',
+                                fill: 'rgba(34, 197, 94, 0.28)',
+                                weight: 2.5,
+                                label: lbl
+                            });
+                            if (this.pair1A && !this.pair1B) {
+                                lines.push({ a: this.pair1A.latlng, b: this.hoverEndpoint.latlng, color: '#22c55e', weight: 3, dash: [6, 4] });
+                            } else if (this.pair2A) {
+                                lines.push({ a: this.pair2A.latlng, b: this.hoverEndpoint.latlng, color: '#22c55e', weight: 3, dash: [6, 4] });
+                            }
+                        }
+
+                        return {
+                            layers: getAllEditablePolylines(),
+                            highlightLayers: highlights,
+                            lines,
+                            markers
+                        };
+                    },
+
+                    onMouseMove: function(e) {
+                        const nextHover = this.findEndpointTarget(e.latlng, 28);
+                        const changed = (!nextHover && this.hoverEndpoint) ||
+                            (nextHover && !this.hoverEndpoint) ||
+                            (nextHover && this.hoverEndpoint && (nextHover.layer !== this.hoverEndpoint.layer || nextHover.side !== this.hoverEndpoint.side));
+                        if (changed) {
+                            this.hoverEndpoint = nextHover;
+                            toolOverlay.scheduleRedraw();
+                        }
+                    },
+
+                    onClick: function(e) {
+                        const origEv = e && e.originalEvent;
+                        if (origEv && origEv.target && origEv.target.closest && origEv.target.closest('#tool-prompt-banner, .leaflet-control')) return;
+
+                        const target = this.findEndpointTarget(e.latlng, 28);
+                        if (!target) {
+                            this.clearSelection();
+                            return;
+                        }
+
+                        const info = this.getSingleOpenPart(target.layer);
+                        if (!info) return;
+                        if (info.multi) {
+                            alert("Cannot merge a multi-part polyline directly. Split or separate its parts first.");
+                            return;
+                        }
+                        const pts = info.pts;
+                        if (isClosedRing(pts) && !target.layer._openedLoop) {
+                            alert("Cannot merge a closed loop. Split it first to open it.");
+                            return;
+                        }
+
+                        if (!this.pair1A) {
+                            this.pair1A = { layer: target.layer, side: target.side, latlng: target.latlng };
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (!this.pair1B) {
+                            if (target.layer === this.pair1A.layer && target.side === this.pair1A.side) {
+                                this.clearSelection();
+                                return;
+                            }
+                            if (target.layer === this.pair1A.layer) {
+                                if (pts.length < 3) {
+                                    alert("Need at least 3 points to close a loop.");
+                                    return;
+                                }
+                                const closedPts = pts.map(p => L.latLng(p.lat, p.lng));
+                                const firstPt = closedPts[0];
+                                const lastPt = closedPts[closedPts.length - 1];
+                                if (closedPts.length >= 4) {
+                                    const mergedLoopPt = (Math.abs(firstPt.lat - lastPt.lat) < 1e-9 && Math.abs(firstPt.lng - lastPt.lng) < 1e-9)
+                                        ? L.latLng(firstPt.lat, firstPt.lng)
+                                        : L.latLng((firstPt.lat + lastPt.lat) / 2, (firstPt.lng + lastPt.lng) / 2);
+                                    closedPts[0] = mergedLoopPt;
+                                    closedPts[closedPts.length - 1] = L.latLng(mergedLoopPt.lat, mergedLoopPt.lng);
+                                } else if (Math.abs(firstPt.lat - lastPt.lat) >= 1e-7 || Math.abs(firstPt.lng - lastPt.lng) >= 1e-7) {
+                                    closedPts.push(L.latLng(firstPt.lat, firstPt.lng));
+                                } else {
+                                    closedPts[closedPts.length - 1] = L.latLng(firstPt.lat, firstPt.lng);
+                                }
+                                const owner = findOwnerContainer(target.layer);
+                                if (!owner) {
+                                    this.clearSelection();
+                                    return;
+                                }
+                                const closedPoly = clonePolylineWithProps(closedPts, target.layer);
+                                closedPoly._openedLoop = false;
+                                this.clearSelection();
+                                replaceLayerInOwner(owner, target.layer, [closedPoly]);
+                                renderSavedList();
+                                this.disable();
+                                return;
+                            }
+                            this.pair1B = { layer: target.layer, side: target.side, latlng: target.latlng };
+                            this.hoverEndpoint = null;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (!this.pair2A) {
+                            this.pair2A = { layer: target.layer, side: target.side, latlng: target.latlng };
+                            this.hoverEndpoint = null;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        if (target.layer === this.pair2A.layer && target.side === this.pair2A.side) {
+                            this.pair2A = null;
+                            this.updatePrompt();
+                            toolOverlay.scheduleRedraw();
+                            return;
+                        }
+
+                        this.commitMerge(true);
                     }
                 };
 
@@ -7188,7 +7490,51 @@
                     if (e && e.enabled) disableCustomTools();
                 });
                 map.on('pm:globaldragmodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
-                map.on('pm:globalremovalmodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
+                const removalHoverController = {
+                    active: false,
+                    hoverLayer: null,
+                    enable: function() {
+                        this.active = true;
+                        this.hoverLayer = null;
+                        map.on('mousemove', this.onMouseMove, this);
+                        map.on('pm:remove', this.onLayerRemoved, this);
+                        toolOverlay.setProvider(() => ({
+                            highlightLayers: this.hoverLayer ? [{ layer: this.hoverLayer, color: '#fbbf24', weight: 7, opacity: 0.65 }] : []
+                        }));
+                    },
+                    disable: function() {
+                        if (!this.active) return;
+                        this.active = false;
+                        this.hoverLayer = null;
+                        map.off('mousemove', this.onMouseMove, this);
+                        map.off('pm:remove', this.onLayerRemoved, this);
+                        if (!customTools.some(t => t.active) && !inlineArcController.active && !draw3PR.active) {
+                            toolOverlay.setProvider(null);
+                        }
+                    },
+                    onMouseMove: function(e) {
+                        const hit = findClosestVectorLayerHit(e.latlng, 20);
+                        if (hit !== this.hoverLayer) {
+                            this.hoverLayer = hit;
+                            toolOverlay.scheduleRedraw();
+                        }
+                    },
+                    onLayerRemoved: function(e) {
+                        if (e && e.layer === this.hoverLayer) {
+                            this.hoverLayer = null;
+                            toolOverlay.scheduleRedraw();
+                        }
+                    }
+                };
+
+                map.on('pm:globalremovalmodetoggled', (e) => {
+                    if (e && e.enabled) {
+                        disableCustomTools();
+                        removalHoverController.enable();
+                    } else {
+                        removalHoverController.disable();
+                    }
+                });
                 map.on('pm:globalrotatemodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
                 document.addEventListener('keydown', (e) => {
                     const tag = e.target && e.target.tagName;
@@ -7216,6 +7562,11 @@
                             toolOverlay.scheduleRedraw();
                             return;
                         }
+                    }
+                    if (!typing && e.key === 'Enter' && mergeTool.active && mergeTool.pair1A && mergeTool.pair1B) {
+                        e.preventDefault();
+                        mergeTool.commitMerge(false);
+                        return;
                     }
                     if (!typing && e.key === 'Enter' && continueLineTool.active && continueLineTool.target) {
                         e.preventDefault();
@@ -7303,8 +7654,9 @@
             const draggedIdx = selfMarkers.indexOf(draggedMarker);
 
             return inst._snapList.filter(candidate => {
-                // Never snap to the marker currently being dragged
+                // Never snap to the marker currently being dragged or its welded closed-loop twin
                 if (candidate === draggedMarker) return false;
+                if (inst._weldedClosedTwin && candidate === inst._weldedClosedTwin) return false;
 
                 const candidateIdx = selfMarkers.indexOf(candidate);
                 const isSelfMarker = candidateIdx !== -1;
@@ -7367,6 +7719,82 @@
                 this._snapList = oldSnapList;
             }
         };
+
+        // Keep closed polyline start (0) and end (len-1) endpoints welded together when dragging in Geoman Edit mode
+        if (typeof L !== 'undefined' && L.PM && L.PM.Edit && L.PM.Edit.Line) {
+            const getEditMarkerGroup = (markersRoot, indexPath) => {
+                if (!Array.isArray(markersRoot)) return null;
+                if (!Array.isArray(indexPath) || indexPath.length <= 1) return markersRoot;
+                let cur = markersRoot;
+                for (let i = 0; i < indexPath.length - 1; i++) {
+                    cur = cur && cur[indexPath[i]];
+                }
+                return Array.isArray(cur) ? cur : null;
+            };
+
+            const origEditLineDragStart = L.PM.Edit.Line.prototype._onMarkerDragStart;
+            L.PM.Edit.Line.prototype._onMarkerDragStart = function(t) {
+                this._weldedClosedTwin = null;
+                this._weldedMarkerGroup = null;
+                this._weldedTwinIdx = -1;
+                if (this._layer && !(this._layer instanceof L.Polygon) && t && t.target && L.PM.Utils && typeof L.PM.Utils.findDeepMarkerIndex === 'function') {
+                    const info = L.PM.Utils.findDeepMarkerIndex(this._markers, t.target);
+                    const grp = info && info.indexPath ? getEditMarkerGroup(this._markers, info.indexPath) : null;
+                    if (Array.isArray(grp) && grp.length >= 3 && (info.index === 0 || info.index === grp.length - 1)) {
+                        const ll0 = grp[0] && typeof grp[0].getLatLng === 'function' ? grp[0].getLatLng() : null;
+                        const llN = grp[grp.length - 1] && typeof grp[grp.length - 1].getLatLng === 'function' ? grp[grp.length - 1].getLatLng() : null;
+                        if (ll0 && llN && Math.abs(ll0.lat - llN.lat) < 1e-7 && Math.abs(ll0.lng - llN.lng) < 1e-7) {
+                            const twinIdx = info.index === 0 ? grp.length - 1 : 0;
+                            this._weldedClosedTwin = grp[twinIdx];
+                            this._weldedMarkerGroup = grp;
+                            this._weldedTwinIdx = twinIdx;
+                        }
+                    }
+                }
+                return origEditLineDragStart.call(this, t);
+            };
+
+            const syncWeldedClosedTwin = (inst, movedMarker) => {
+                const twin = inst && inst._weldedClosedTwin;
+                const grp = inst && inst._weldedMarkerGroup;
+                const twinIdx = inst ? inst._weldedTwinIdx : -1;
+                if (!twin || !movedMarker || !Array.isArray(grp) || twinIdx < 0) return;
+                const movedPos = movedMarker.getLatLng();
+                twin.setLatLng(movedPos);
+                if (typeof inst.updatePolygonCoordsFromMarkerDrag === 'function') {
+                    inst.updatePolygonCoordsFromMarkerDrag(twin);
+                }
+                if (inst._map && L.PM.Utils && typeof L.PM.Utils.calcMiddleLatLng === 'function') {
+                    if (twin._middleMarkerNext && grp[twinIdx + 1]) {
+                        twin._middleMarkerNext.setLatLng(L.PM.Utils.calcMiddleLatLng(inst._map, movedPos, grp[twinIdx + 1].getLatLng()));
+                    }
+                    if (twin._middleMarkerPrev && grp[twinIdx - 1]) {
+                        twin._middleMarkerPrev.setLatLng(L.PM.Utils.calcMiddleLatLng(inst._map, movedPos, grp[twinIdx - 1].getLatLng()));
+                    }
+                }
+            };
+
+            const origEditLineDrag = L.PM.Edit.Line.prototype._onMarkerDrag;
+            L.PM.Edit.Line.prototype._onMarkerDrag = function(t) {
+                const res = origEditLineDrag.call(this, t);
+                if (this._weldedClosedTwin && t && t.target) {
+                    syncWeldedClosedTwin(this, t.target);
+                }
+                return res;
+            };
+
+            const origEditLineDragEnd = L.PM.Edit.Line.prototype._onMarkerDragEnd;
+            L.PM.Edit.Line.prototype._onMarkerDragEnd = function(t) {
+                const res = origEditLineDragEnd.call(this, t);
+                if (this._weldedClosedTwin && t && t.target) {
+                    syncWeldedClosedTwin(this, t.target);
+                }
+                this._weldedClosedTwin = null;
+                this._weldedMarkerGroup = null;
+                this._weldedTwinIdx = -1;
+                return res;
+            };
+        }
 
         // Track when line drawing intentionally finishes onto the starting vertex
         let drawLineClosedLoopIntent = false;
