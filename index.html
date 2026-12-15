@@ -421,6 +421,7 @@
                     <option value="Tracks/Arrow/Mine Train/Cedar_Creek_Mine_Ride.geojson">Cedar Creek Mine Ride (Cedar Point)</option>
                     <option value="Tracks/Arrow/Mine Train/Dahlonega_Mine_Train.geojson">Dahlonega Mine Train (Six Flags Over Georgia)</option>
                     <option value="Tracks/Arrow/Mine Train/Diablo.geojson">Diablo - Tren de la Mina (PortAventura)</option>
+                    <option value="Tracks/Arrow/Mine Train/Excalibur_Astroworld.geojson">Excalibur (Six Flags Astroworld)</option>
                     <option value="Tracks/Arrow/Mine Train/Gold_Rusher.geojson">Gold Rusher (Six Flags Magic Mountain)</option>
                     <option value="Tracks/Arrow/Mine Train/River_King_Mine_Train.geojson">River King Mine Train (Six Flags St. Louis)</option>
                     <option value="Tracks/Arrow/Mine Train/Road_Runner_Express.geojson">Road Runner Express (Six Flags Fiesta Texas)</option>
@@ -576,6 +577,73 @@
                     this._settingMode = false;
                 }
             };
+
+            // 4. Never allow editing or dragging hooks to activate while locked / outside Edit Mode
+            const origEditEnable = L.DistortableImage.Edit.prototype.enable;
+            L.DistortableImage.Edit.prototype.enable = function() {
+                if (this._overlay && (this._overlay._locked || !this._overlay._inEditMode)) {
+                    return this;
+                }
+                return origEditEnable.call(this);
+            };
+
+            if (typeof L.DistortableImage.Edit.prototype._enableDragging === 'function') {
+                const origEnableDragging = L.DistortableImage.Edit.prototype._enableDragging;
+                L.DistortableImage.Edit.prototype._enableDragging = function() {
+                    if (this._overlay && (this._overlay._locked || !this._overlay._inEditMode)) {
+                        if (typeof this._disableDragging === 'function') this._disableDragging();
+                        return;
+                    }
+                    return origEnableDragging.call(this);
+                };
+            }
+        }
+
+        function applyDistortableLockState(imgOverlay, locked) {
+            if (!imgOverlay) return;
+            if (locked) {
+                imgOverlay._inEditMode = false;
+                imgOverlay._locked = true;
+                imgOverlay.editable = false;
+                if (imgOverlay.options) {
+                    imgOverlay.options.editable = false;
+                    imgOverlay.options.interactive = false;
+                }
+                if (typeof imgOverlay.deselect === 'function') {
+                    imgOverlay.deselect(true);
+                }
+                if (imgOverlay.editing) {
+                    if (typeof imgOverlay.editing._disableDragging === 'function') {
+                        imgOverlay.editing._disableDragging();
+                    }
+                    if (typeof imgOverlay.editing.enabled === 'function' ? imgOverlay.editing.enabled() : imgOverlay.editing._enabled) {
+                        imgOverlay.editing.disable();
+                    }
+                }
+                const el = typeof imgOverlay.getElement === 'function' ? imgOverlay.getElement() : null;
+                if (el) {
+                    el.style.pointerEvents = 'none';
+                    el.style.cursor = '';
+                    if (el.classList) el.classList.remove('leaflet-interactive');
+                }
+            } else {
+                imgOverlay._inEditMode = true;
+                imgOverlay._locked = false;
+                imgOverlay.editable = true;
+                if (imgOverlay.options) {
+                    imgOverlay.options.editable = true;
+                    imgOverlay.options.interactive = true;
+                }
+                const el = typeof imgOverlay.getElement === 'function' ? imgOverlay.getElement() : null;
+                if (el) {
+                    el.style.pointerEvents = 'auto';
+                    if (el.classList) el.classList.add('leaflet-interactive');
+                }
+                if (imgOverlay.editing && typeof imgOverlay.editing.enable === 'function') {
+                    const already = typeof imgOverlay.editing.enabled === 'function' ? imgOverlay.editing.enabled() : imgOverlay.editing._enabled;
+                    if (!already) imgOverlay.editing.enable();
+                }
+            }
         }
 
         // Intercept select and deselect so locked images never auto-select,
@@ -588,7 +656,7 @@
 
             const origSelect = L.DistortableImageOverlay.prototype.select;
             L.DistortableImageOverlay.prototype.select = function(e) {
-                if (this._locked) {
+                if (this._locked || !this._inEditMode) {
                     return this;
                 }
                 return origSelect.call(this, e);
@@ -604,7 +672,7 @@
             };
 
             L.DistortableImageOverlay.prototype._singleClick = function(e) {
-                if (this._inEditMode) return;
+                if (this._inEditMode || this._locked) return;
                 if (e && e.type === 'singleclick') {
                     this.deselect();
                 }
@@ -628,10 +696,34 @@
             L.DistortableImageOverlay.prototype.onAdd = function(map) {
                 origOnAdd.call(this, map);
                 const el = this.getElement();
-                if (el && this.options.opacity !== undefined) {
-                    el.style.opacity = this.options.opacity;
+                if (el) {
+                    if (this.options.opacity !== undefined) {
+                        el.style.opacity = this.options.opacity;
+                    }
+                    if (!this._inEditMode) {
+                        applyDistortableLockState(this, true);
+                    }
+                    L.DomEvent.on(el, 'load', () => {
+                        if (!this._inEditMode) {
+                            applyDistortableLockState(this, true);
+                        }
+                    });
                 }
             };
+
+            const origDistortReset = L.DistortableImageOverlay.prototype._reset;
+            if (typeof origDistortReset === 'function') {
+                L.DistortableImageOverlay.prototype._reset = function() {
+                    origDistortReset.call(this);
+                    if (!this._inEditMode) {
+                        const el = this.getElement();
+                        if (el) {
+                            el.style.pointerEvents = 'none';
+                            if (el.classList) el.classList.remove('leaflet-interactive');
+                        }
+                    }
+                };
+            }
 
             // Safe getAngle that never crashes _reset if matrix3d is absent or unparseable
             L.DistortableImageOverlay.prototype.getAngle = function(unit = 'deg') {
@@ -795,10 +887,13 @@
         }
 
         function configureDistortableImageOverlay(imgOverlay) {
-            imgOverlay._locked = true;
-            imgOverlay._inEditMode = false;
+            applyDistortableLockState(imgOverlay, true);
 
             imgOverlay.on('select', function() {
+                if (!this._inEditMode) {
+                    applyDistortableLockState(this, true);
+                    return;
+                }
                 this._locked = false;
                 const el = this.getElement();
                 if (el) el.style.pointerEvents = 'auto';
@@ -807,24 +902,20 @@
 
             imgOverlay.on('deselect', function() {
                 if (!this._inEditMode) {
-                    this._locked = true;
-                    const el = this.getElement();
-                    if (el) el.style.pointerEvents = 'none';
+                    applyDistortableLockState(this, true);
                 }
                 renderCustomBasemapsList();
             });
 
             const lock = () => {
                 if (!imgOverlay._inEditMode) {
-                    imgOverlay._locked = true;
-                    if (imgOverlay.deselect) imgOverlay.deselect(true);
-                    const el = imgOverlay.getElement();
-                    if (el) el.style.pointerEvents = 'none';
+                    applyDistortableLockState(imgOverlay, true);
                     renderCustomBasemapsList();
                 }
             };
 
             imgOverlay.on('load', lock);
+            imgOverlay.on('add', lock);
             setTimeout(lock, 50);
             setTimeout(lock, 250);
         }
@@ -2301,7 +2392,7 @@
             let html = '<strong>Added layers:</strong><div style="margin-top: 5px;">';
             customBasemaps.forEach((b, index) => {
                 const isGeoreferenced = (b.layer && typeof b.layer.getCorners === 'function');
-                const isSelected = isGeoreferenced && typeof b.layer.isSelected === 'function' && b.layer.isSelected();
+                const isSelected = isGeoreferenced && !!(b.layer._inEditMode || (typeof b.layer.isSelected === 'function' && b.layer.isSelected()));
                 
                 html += `
                     <div style="display:flex; flex-wrap: wrap; justify-content:space-between; align-items:center; margin-bottom:5px; background: #fff; padding: 5px; border: 1px solid #eee; border-radius: 4px;">
@@ -2362,28 +2453,18 @@
         window.toggleLockBasemap = function(index) {
             const b = customBasemaps[index];
             if (!b || !b.layer || typeof b.layer.select !== 'function') return;
-            if (b.layer.isSelected && b.layer.isSelected()) {
+            const currentlyEditing = !!(b.layer._inEditMode || (b.layer.isSelected && b.layer.isSelected()));
+            if (currentlyEditing) {
                 // Done clicked: explicitly finish editing and lock
-                b.layer._inEditMode = false;
-                b.layer._locked = true;
-                b.layer.deselect(true);
-                const el = b.layer.getElement();
-                if (el) el.style.pointerEvents = 'none';
+                applyDistortableLockState(b.layer, true);
             } else {
-                // Deselect any other georeferenced layers first
+                // Lock any other georeferenced layers first
                 customBasemaps.forEach(other => {
-                    if (other.layer && other.layer !== b.layer && other.layer.deselect) {
-                        other.layer._inEditMode = false;
-                        other.layer._locked = true;
-                        other.layer.deselect(true);
-                        const oEl = other.layer.getElement();
-                        if (oEl) oEl.style.pointerEvents = 'none';
+                    if (other.layer && other.layer !== b.layer && typeof other.layer.getCorners === 'function') {
+                        applyDistortableLockState(other.layer, true);
                     }
                 });
-                b.layer._locked = false;
-                b.layer._inEditMode = true;
-                const el = b.layer.getElement();
-                if (el) el.style.pointerEvents = 'auto';
+                applyDistortableLockState(b.layer, false);
                 b.layer.select();
                 if (b.layer.editing && b.layer.editing.setMode) {
                     b.layer.editing.setMode('drag');
@@ -2637,7 +2718,8 @@
             const imgOverlay = L.distortableImageOverlay(b.imageData, {
                 corners: corners,
                 mode: 'drag',
-                interactive: true,
+                editable: false,
+                interactive: false,
                 selected: false,
                 maxZoom: 24,
                 actions: [L.DragAction, L.ScaleAction, L.DistortAction, L.RotateAction, L.FreeRotateAction, L.OpacityAction, L.RestoreAction, L.ExportAction, L.DeleteAction],
@@ -2697,7 +2779,8 @@
                 const imgOverlay = L.distortableImageOverlay(url, {
                     corners: imageBounds,
                     mode: 'drag',
-                    interactive: true,
+                    editable: false,
+                    interactive: false,
                     selected: false,
                     maxZoom: 24,
                     actions: [L.DragAction, L.ScaleAction, L.DistortAction, L.RotateAction, L.FreeRotateAction, L.OpacityAction, L.RestoreAction, L.ExportAction, L.DeleteAction],
@@ -6732,6 +6815,7 @@
                     hoverEndpoint: null,
                     hoverCursor: null,
                     hoverSnapped: false,
+                    hasExtended: false,
                     arcMode: false,
                     _arcActivatedAt: 0,
                     arcEnd: null,
@@ -6749,6 +6833,7 @@
                         this.hoverEndpoint = null;
                         this.hoverCursor = null;
                         this.hoverSnapped = false;
+                        this.hasExtended = false;
                         this.arcMode = false;
                         this.arcEnd = null;
                         map._container.style.cursor = 'pointer';
@@ -6759,6 +6844,54 @@
                         this.btnNode.style.backgroundColor = '#e0e0e0';
                         this.updatePrompt();
                         toolOverlay.setProvider(() => this.buildOverlaySpec());
+                    },
+
+                    actionsContainer: null,
+                    removeLastBtnEl: null,
+
+                    ensureToolbarActions: function() {
+                        if (this.actionsContainer) return this.actionsContainer;
+                        const parent = this.btnNode && this.btnNode.parentNode;
+                        if (!parent || typeof document === 'undefined' || typeof document.createElement !== 'function' || typeof parent.appendChild !== 'function') {
+                            return null;
+                        }
+                        const wrap = document.createElement('div');
+                        wrap.className = 'leaflet-pm-actions-container';
+                        wrap.style.display = 'none';
+                        if (L.DomEvent && typeof L.DomEvent.disableClickPropagation === 'function') {
+                            L.DomEvent.disableClickPropagation(wrap);
+                        }
+                        const mkAction = (cls, text, handler) => {
+                            const act = document.createElement('a');
+                            act.className = 'leaflet-pm-action ' + cls;
+                            act.href = '#';
+                            act.textContent = text;
+                            act.addEventListener('click', (ev) => {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                handler();
+                            });
+                            wrap.appendChild(act);
+                            return act;
+                        };
+                        mkAction('action-finish', 'Finish', () => this.finish());
+                        this.removeLastBtnEl = mkAction('action-removeLastVertex', 'Delete last vertex', () => this.deleteLastVertex());
+                        mkAction('action-cancel', 'Cancel', () => this.handleCancelClick());
+                        parent.appendChild(wrap);
+                        this.actionsContainer = wrap;
+                        return wrap;
+                    },
+
+                    syncToolbarActions: function() {
+                        const wrap = this.ensureToolbarActions();
+                        if (!wrap) return;
+                        const showActions = !!(this.active && this.target);
+                        wrap.style.display = showActions ? 'flex' : 'none';
+                        if (this.removeLastBtnEl) {
+                            const pts = this.getTargetPartPts();
+                            const canDelete = !!(pts && pts.length > 2);
+                            this.removeLastBtnEl.style.display = canDelete ? '' : 'none';
+                        }
                     },
 
                     disable: function() {
@@ -6772,8 +6905,10 @@
                         this.undoStack = [];
                         this.hoverEndpoint = null;
                         this.hoverCursor = null;
+                        this.hasExtended = false;
                         this.arcMode = false;
                         this.arcEnd = null;
+                        this.syncToolbarActions();
                         toolOverlay.setProvider(null);
                         hideToolPrompt();
                         map._container.style.cursor = '';
@@ -6822,6 +6957,25 @@
                         toolOverlay.scheduleRedraw();
                     },
 
+                    deleteLastVertex: function() {
+                        if (!this.target) return false;
+                        const pts = this.getTargetPartPts();
+                        if (!pts || pts.length <= 2) return false;
+                        const nextPts = this.target.side === 'start'
+                            ? pts.slice(1)
+                            : pts.slice(0, -1);
+                        this.setTargetPartPts(nextPts);
+                        if (this.undoStack.length > 0) {
+                            const top = this.undoStack[this.undoStack.length - 1];
+                            if (top.count > 1) top.count -= 1;
+                            else this.undoStack.pop();
+                        }
+                        this.arcEnd = null;
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                        return true;
+                    },
+
                     undoLast: function() {
                         if (!this.target || this.undoStack.length === 0) return;
                         const step = this.undoStack.pop();
@@ -6866,6 +7020,7 @@
 
                     updatePrompt: function() {
                         if (!this.active) return;
+                        this.syncToolbarActions();
                         if (!this.target) {
                             showToolPrompt(
                                 'Continue line: click either end of an open polyline to extend it',
@@ -6873,13 +7028,14 @@
                             );
                             return;
                         }
+                        const pts = this.getTargetPartPts() || [];
                         let msg = '';
                         if (this.arcMode) {
                             msg = !this.arcEnd
                                 ? 'Continue line (arc): click arc END point (or toggle arc off to return to straight)'
                                 : 'Continue line (arc): click a POINT ON THE ARC to curve';
                         } else {
-                            msg = 'Continue line: click to add points, press A / click arc button for curve, double-click or click Done to finish';
+                            msg = 'Continue line: click to add points, press A / click arc button for curve, double-click or click Finish';
                         }
                         const buttons = [
                             {
@@ -6888,15 +7044,22 @@
                                 onClick: () => this.toggleArcMode()
                             }
                         ];
-                        if (this.undoStack.length > 0) {
+                        if (pts.length > 2) {
                             buttons.push({
-                                label: 'Undo',
+                                label: 'Delete last vertex',
                                 bg: '#475569',
+                                onClick: () => this.deleteLastVertex()
+                            });
+                        }
+                        if (this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].count > 1) {
+                            buttons.push({
+                                label: 'Undo arc',
+                                bg: '#64748b',
                                 onClick: () => this.undoLast()
                             });
                         }
                         const baseExtra = {
-                            applyLabel: 'Done',
+                            applyLabel: 'Finish',
                             onApply: () => this.finish(),
                             buttons
                         };
@@ -6928,7 +7091,9 @@
 
                         const tip = this.getTipLatLng();
                         if (tip) {
-                            markers.push({ latlng: tip, radius: 7.5, color: '#0284c7', fill: '#38bdf8', weight: 2.5, label: 'Tip' });
+                            const tipMarker = { latlng: tip, radius: 7.5, color: '#0284c7', fill: '#38bdf8', weight: 2.5 };
+                            if (!this.hasExtended) tipMarker.label = 'Tip';
+                            markers.push(tipMarker);
                             if (this.arcMode && this.arcEnd) {
                                 lines.push({ a: tip, b: this.arcEnd, color: '#94a3b8', weight: 2, dash: [5, 5], opacity: 0.75 });
                                 markers.push({ latlng: this.arcEnd, radius: 7, color: '#0284c7', fill: '#e0f2fe', weight: 2.5, label: 'End' });
@@ -6978,6 +7143,7 @@
                             this.target = { layer: hit.layer, isMulti: hit.isMulti, partIdx: hit.partIdx, side: hit.side };
                             this.origCoords = this.cloneNested(hit.layer.getLatLngs());
                             this.undoStack = [];
+                            this.hasExtended = false;
                             if (map.doubleClickZoom) {
                                 this.prevDblZoomEnabled = map.doubleClickZoom.enabled();
                                 if (this.prevDblZoomEnabled) map.doubleClickZoom.disable();
@@ -7010,6 +7176,7 @@
                                     ? pts.concat(insertPts)
                                     : insertPts.slice().reverse().concat(pts);
                                 this.setTargetPartPts(nextPts);
+                                this.hasExtended = true;
                                 this.undoStack.push({ side: this.target.side, count: insertPts.length });
                             }
                             this.arcMode = false;
@@ -7022,6 +7189,7 @@
                         if (map.project(tip).distanceTo(map.project(pt)) < 1.5) return;
                         const nextPts = this.target.side === 'end' ? pts.concat([pt]) : [pt].concat(pts);
                         this.setTargetPartPts(nextPts);
+                        this.hasExtended = true;
                         this.undoStack.push({ side: this.target.side, count: 1 });
                         this.updatePrompt();
                         toolOverlay.scheduleRedraw();
@@ -8125,6 +8293,11 @@
                     if (!typing && e.key === 'Enter' && mergeTool.active && mergeTool.pair1A && mergeTool.pair1B) {
                         e.preventDefault();
                         mergeTool.commitMerge(false);
+                        return;
+                    }
+                    if (!typing && e.key === 'Backspace' && continueLineTool.active && continueLineTool.target) {
+                        e.preventDefault();
+                        continueLineTool.deleteLastVertex();
                         return;
                     }
                     if (!typing && e.key === 'Enter' && continueLineTool.active && continueLineTool.target) {
@@ -9345,7 +9518,8 @@
                     const imgOverlay = L.distortableImageOverlay(overlay.url, {
                         corners: imageBounds,
                         mode: 'drag',
-                        interactive: true,
+                        editable: false,
+                        interactive: false,
                         selected: false,
                         maxZoom: 24,
                         actions: [L.DragAction, L.ScaleAction, L.DistortAction, L.RotateAction, L.FreeRotateAction, L.OpacityAction, L.RestoreAction, L.ExportAction, L.DeleteAction],
