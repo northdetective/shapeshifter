@@ -5154,7 +5154,7 @@
                     refP1: null,
                     refP2: null,
                     targetQ1: null,
-                    targetScope: 'shape', // 'shape' | 'part' | 'points'
+                    targetScope: 'shape', // 'shape' | 'points'
                     hoverHit: null,
                     hoverLatLng: null,
                     customNotice: null,
@@ -5199,27 +5199,12 @@
                         }
                     },
 
-                    getTargetLayersForHit: function(hit, hit2 = null) {
-                        const set = new Set();
-                        const addFrom = (h) => {
-                            if (!h || !h.layer) return;
-                            if (this.targetScope === 'shape') {
-                                const owner = findOwnerContainer(h.layer);
-                                if (owner && owner.type === 'saved' && owner.shape && owner.shape.layerGroup) {
-                                    getAllLeafLayers(owner.shape.layerGroup).forEach(l => set.add(l));
-                                    return;
-                                }
-                            }
-                            set.add(h.layer);
-                        };
-                        addFrom(hit);
-                        if (hit2 && this.targetScope === 'shape') addFrom(hit2);
-                        return Array.from(set);
+                    getTargetLayersForHit: function(hit) {
+                        return (hit && hit.layer) ? [hit.layer] : [];
                     },
 
                     cycleTargetScope: function() {
-                        const order = ['shape', 'part', 'points'];
-                        this.targetScope = order[(order.indexOf(this.targetScope) + 1) % order.length];
+                        this.targetScope = this.targetScope === 'shape' ? 'points' : 'shape';
                         this.updatePrompt();
                         toolOverlay.scheduleRedraw();
                     },
@@ -5243,8 +5228,8 @@
                                 : 'Make parallel (4/4): select 2nd point on target shape (green preview)';
                         }
                         const scopeLabel = this.targetScope === 'shape'
-                            ? 'Target: entire shape'
-                            : (this.targetScope === 'part' ? 'Target: single part' : 'Target: 2 points only');
+                            ? 'Target: shape'
+                            : 'Target: 2 points only';
                         const hasAny = !!(this.refP1 || this.refP2 || this.targetQ1);
                         showToolPrompt(msg, () => this.disable(), hasAny ? () => this.resetSelection() : null, {
                             buttons: [
