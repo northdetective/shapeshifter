@@ -1,0 +1,23 @@
+# Local dependencies and OS metadata
+node_modules/
+package.json
+package-lock.json
+desktop.ini
+
+# Local logs, scratch tests, and analysis outputs
+*.log
+track_lengths.xlsx
+test.*
+test2.png
+test_*
+testimport.dxf
+bw_caps.xml
+nearmap.xml
+geoman.md
+dxf-parser.js
+XLR8.jpg
+bertrand.tif
+
+# Local QGIS plugin workspace files
+shapeshifter_qgis_plugin/
+shapeshifter_qgis_plugin.zip
