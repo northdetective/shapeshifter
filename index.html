@@ -413,7 +413,7 @@
 					<option value="Tracks/Other Wood/Wild_Cat.geojson">Wildcat (Hersheypark, 1923)</option>
                 </optgroup>
 
-                <optgroup label="Arrow - Mine Train">
+                <optgroup label="Arrow Mine Trains">
                     <option value="Tracks/Arrow/Mine Train/Adventure_Express.geojson">Adventure Express (Kings Island)</option>
                     <option value="Tracks/Arrow/Mine Train/Big_Bad_John.geojson">Big Bad John (Magic Springs)</option>
                     <option value="Tracks/Arrow/Mine Train/Canyon_Blaster.geojson">Canyon Blaster (Six Flags Great Escape)</option>
@@ -3568,8 +3568,9 @@
                     return map.unproject(L.point(rx, ry), zoom);
                 }
 
-                function findClosestVectorLayerHit(clickLatLng, maxPx = 20) {
-                    const layers = getEditableVectorLayers(true);
+                function findClosestVectorLayerHit(clickLatLng, maxPx = 20, layerFilter = null) {
+                    const allLayers = getEditableVectorLayers(true);
+                    const layers = layerFilter ? allLayers.filter(layerFilter) : allLayers;
                     const vertexHit = findClosestVertexHit(clickLatLng, layers, maxPx);
                     if (vertexHit) return vertexHit.layer;
 
@@ -4545,6 +4546,7 @@
                 const arcSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a10 10 0 0 1 16-6"/><circle cx="4" cy="18" r="2" fill="#5B5B5B"/><circle cx="11" cy="8.2" r="2" fill="#5B5B5B"/><circle cx="20" cy="12" r="2" fill="#5B5B5B"/></svg>';
                 const continueLineSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 13"/><polyline points="13 13 19 7" stroke-dasharray="2.5 2.5"/><circle cx="13" cy="13" r="2.2" fill="#5B5B5B"/><polyline points="16 6 20 6 20 10"/></svg>';
                 const mirrorSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="3 2.5"/><polygon points="9 7 4 17 9 17" fill="#5B5B5B" stroke="none"/><polygon points="15 7 20 17 15 17" fill="none" stroke="#5B5B5B"/></svg>';
+                const polyToggleSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="8" width="8" height="8"/><rect x="13.5" y="8" width="8" height="8" fill="#5B5B5B" fill-opacity="0.38"/></svg>';
                 const measureSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B5B5B" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="1.5" transform="rotate(-25 12 12)"/><line x1="7.5" y1="10.2" x2="9" y2="13.2"/><line x1="11.2" y1="8.5" x2="12.3" y2="10.7"/><line x1="14.9" y1="6.8" x2="16.4" y2="9.8"/></svg>';
 
                 const splitBtn = createCustomToolbarButton('Split polyline', splitSvg);
@@ -4557,6 +4559,7 @@
                 moreToolsGroup.insertBefore(continueLineBtn.parentNode, btnContainer);
                 moreToolsGroup.insertBefore(arcBtn.parentNode, btnContainer);
                 const mirrorBtn = createCustomToolbarButton('Mirror / flip layer', mirrorSvg);
+                const polyToggleBtn = createCustomToolbarButton('Convert polyline / polygon', polyToggleSvg);
                 const measureBtn = createCustomToolbarButton('Measure area or length', measureSvg);
 
                 const splitTool = {
@@ -7668,7 +7671,186 @@
                     }
                 };
 
-                const customTools = [splitTool, mergeTool, parallelTool, offsetTool, movePointsTool, arcTool, continueLineTool, mirrorTool, measureTool];
+                const polyToggleTool = {
+                    active: false,
+                    hoverLayer: null,
+                    customNotice: null,
+                    btnNode: polyToggleBtn,
+
+                    enable: function() {
+                        if (draw3PR.active) draw3PR.disable();
+                        disableCustomTools(this);
+                        disableAllDrawEditModes();
+                        this.active = true;
+                        this.hoverLayer = null;
+                        this.customNotice = null;
+                        map._container.style.cursor = 'pointer';
+                        map.on('mousemove', this.onMouseMove, this);
+                        map.on('click', this.onClick, this);
+                        this.btnNode.parentNode.classList.add('active');
+                        this.btnNode.style.backgroundColor = '#e0e0e0';
+                        this.updatePrompt();
+                        toolOverlay.setProvider(() => this.buildOverlaySpec());
+                    },
+
+                    disable: function() {
+                        this.active = false;
+                        this.hoverLayer = null;
+                        this.customNotice = null;
+                        toolOverlay.setProvider(null);
+                        hideToolPrompt();
+                        map._container.style.cursor = '';
+                        map.off('mousemove', this.onMouseMove, this);
+                        map.off('click', this.onClick, this);
+                        this.btnNode.parentNode.classList.remove('active');
+                        this.btnNode.style.backgroundColor = '';
+                    },
+
+                    extractRings: function(raw) {
+                        const rings = [];
+                        const walk = (arr) => {
+                            if (!Array.isArray(arr) || arr.length === 0) return;
+                            if (arr[0] && arr[0].lat !== undefined) {
+                                rings.push(arr);
+                            } else {
+                                arr.forEach(walk);
+                            }
+                        };
+                        walk(raw);
+                        return rings;
+                    },
+
+                    stripClosingVertex: function(pts) {
+                        if (!Array.isArray(pts) || pts.length < 2) return pts ? pts.slice() : [];
+                        const first = pts[0];
+                        const last = pts[pts.length - 1];
+                        if (Math.abs(first.lat - last.lat) < 1e-7 && Math.abs(first.lng - last.lng) < 1e-7) {
+                            return pts.slice(0, -1);
+                        }
+                        return pts.slice();
+                    },
+
+                    updatePrompt: function() {
+                        if (!this.active) return;
+                        const msg = this.customNotice || 'Click a polyline or polygon to toggle its type (press ESC when done)';
+                        showToolPrompt(msg, () => this.disable());
+                    },
+
+                    buildOverlaySpec: function() {
+                        const layers = getEditableVectorLayers(true).filter(l => l instanceof L.Polygon || l instanceof L.Polyline);
+                        const highlightLayers = [];
+                        const lines = [];
+                        const markers = [];
+
+                        if (this.hoverLayer) {
+                            highlightLayers.push({ layer: this.hoverLayer, color: '#f59e0b', weight: 6, opacity: 0.72 });
+                            const rings = this.extractRings(this.hoverLayer.getLatLngs());
+                            if (!(this.hoverLayer instanceof L.Polygon)) {
+                                rings.forEach(r => {
+                                    const openPts = this.stripClosingVertex(r);
+                                    if (openPts.length >= 3 && !isClosedRing(r)) {
+                                        lines.push({ a: r[r.length - 1], b: r[0], color: '#22c55e', weight: 3, dash: [6, 4], opacity: 0.95 });
+                                        markers.push({ latlng: r[0], radius: 5, color: '#15803d', fill: '#86efac', weight: 2 });
+                                        markers.push({ latlng: r[r.length - 1], radius: 5, color: '#15803d', fill: '#86efac', weight: 2 });
+                                    }
+                                });
+                            }
+                        }
+
+                        return { layers, highlightLayers, lines, markers };
+                    },
+
+                    toggleLayer: function(layer) {
+                        if (!layer || !(layer instanceof L.Polygon || layer instanceof L.Polyline)) return;
+                        const owner = findOwnerContainer(layer);
+                        if (!owner || !owner.container) return;
+
+                        const wasPolygon = layer instanceof L.Polygon;
+                        const parts = this.extractRings(layer.getLatLngs()).map(r => this.stripClosingVertex(r));
+                        const srcProps = (layer.feature && layer.feature.properties) ? JSON.parse(JSON.stringify(layer.feature.properties)) : {};
+                        const color = (layer.options && layer.options.color) || srcProps.stroke || '#ff2a00';
+                        const weight = (layer.options && layer.options.weight) || 4;
+                        const opacity = (layer.options && layer.options.opacity !== undefined) ? layer.options.opacity : 1;
+                        const fillColor = (layer.options && layer.options.fillColor) || srcProps.fill || color;
+                        srcProps.stroke = color;
+                        srcProps.fill = color;
+
+                        let newLayer = null;
+                        if (wasPolygon) {
+                            const validParts = parts.filter(r => r.length >= 2);
+                            if (validParts.length === 0) {
+                                this.customNotice = 'Cannot convert polygon to polyline: invalid geometry';
+                                this.updatePrompt();
+                                return;
+                            }
+                            const outRings = validParts.map(r => {
+                                const pts = r.map(ll => L.latLng(ll.lat, ll.lng));
+                                if (pts.length >= 3) {
+                                    pts.push(L.latLng(pts[0].lat, pts[0].lng));
+                                }
+                                return pts;
+                            });
+                            newLayer = L.polyline(outRings.length === 1 ? outRings[0] : outRings, {
+                                color,
+                                weight,
+                                opacity,
+                                fillColor
+                            });
+                            if (typeof srcProps.name === 'string' && /^Polygon\s+\d+$/i.test(srcProps.name.trim())) {
+                                delete srcProps.name;
+                            }
+                            this.customNotice = 'Converted polygon to polyline — click another shape or press ESC when done';
+                        } else {
+                            if (parts.length === 0 || parts.some(r => r.length < 3)) {
+                                this.customNotice = 'Need at least 3 distinct points to convert a polyline into a polygon';
+                                this.updatePrompt();
+                                return;
+                            }
+                            const polyRings = parts.map(r => r.map(ll => L.latLng(ll.lat, ll.lng)));
+                            const fillOpacity = (layer.options && layer.options.fillOpacity !== undefined)
+                                ? layer.options.fillOpacity
+                                : (typeof srcProps['fill-opacity'] === 'number' ? srcProps['fill-opacity'] : 0.2);
+                            const polyLatLngs = polyRings.length === 1 ? [polyRings[0]] : polyRings.map(r => [r]);
+                            newLayer = L.polygon(polyLatLngs, {
+                                color,
+                                weight,
+                                opacity,
+                                fillColor,
+                                fillOpacity
+                            });
+                            if (typeof srcProps.name === 'string' && /^Line\s+\d+$/i.test(srcProps.name.trim())) {
+                                delete srcProps.name;
+                            }
+                            this.customNotice = 'Converted polyline to polygon — click another shape or press ESC when done';
+                        }
+
+                        newLayer.feature = { type: 'Feature', properties: srcProps };
+                        this.hoverLayer = null;
+                        replaceLayerInOwner(owner, layer, [newLayer]);
+                        renderSavedList();
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    onMouseMove: function(e) {
+                        if (!this.active) return;
+                        const hit = findClosestVectorLayerHit(e.latlng, 20, l => l instanceof L.Polygon || l instanceof L.Polyline);
+                        if (hit !== this.hoverLayer) {
+                            this.hoverLayer = hit;
+                            toolOverlay.scheduleRedraw();
+                        }
+                    },
+
+                    onClick: function(e) {
+                        const origEv = e && e.originalEvent;
+                        if (origEv && origEv.target && origEv.target.closest && origEv.target.closest('#tool-prompt-banner, .leaflet-control')) return;
+                        const hit = findClosestVectorLayerHit(e.latlng, 20, l => l instanceof L.Polygon || l instanceof L.Polyline);
+                        if (!hit) return;
+                        this.toggleLayer(hit);
+                    }
+                };
+
+                const customTools = [splitTool, mergeTool, parallelTool, offsetTool, movePointsTool, arcTool, continueLineTool, mirrorTool, polyToggleTool, measureTool];
                 const disableCustomTools = (exceptTool = null) => {
                     for (const tool of customTools) {
                         if (tool !== exceptTool && tool.active) tool.disable();
@@ -7721,6 +7903,12 @@
                     L.DomEvent.preventDefault(e);
                     if (mirrorTool.active) mirrorTool.disable();
                     else mirrorTool.enable();
+                });
+
+                L.DomEvent.on(polyToggleBtn, 'click', (e) => {
+                    L.DomEvent.stop(e);
+                    if (polyToggleTool.active) polyToggleTool.disable();
+                    else polyToggleTool.enable();
                 });
 
                 L.DomEvent.on(measureBtn, 'click', (e) => {
