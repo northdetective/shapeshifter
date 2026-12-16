@@ -2449,20 +2449,24 @@
             customBasemaps.forEach((b, index) => {
                 const isGeoreferenced = (b.layer && typeof b.layer.getCorners === 'function');
                 const isSelected = isGeoreferenced && !!(b.layer._inEditMode || (typeof b.layer.isSelected === 'function' && b.layer.isSelected()));
+                const isCroppingThis = isGeoreferenced && window.basemapCropTool && window.basemapCropTool.active && window.basemapCropTool.targetEntry === b;
+                const canUndoCrop = isGeoreferenced && Array.isArray(b._cropUndoStack) && b._cropUndoStack.length > 0;
                 
                 html += `
                     <div style="display:flex; flex-wrap: wrap; justify-content:space-between; align-items:center; margin-bottom:5px; background: #fff; padding: 5px; border: 1px solid #eee; border-radius: 4px;">
-                        <div style="width: 100%; display: flex; align-items: center; margin-bottom: 5px;">
+                        <div style="width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 5px;">
                             <input type="text" value="${b.layerName}" 
                                    onchange="renameCustomBasemap(${index}, this.value)" 
-                                   style="flex-grow: 1; border: 1px solid #ccc; border-radius: 3px; padding: 4px; font-size: 12px; margin-right: 5px;" 
+                                   style="flex: 1 1 110px; min-width: 90px; border: 1px solid #ccc; border-radius: 3px; padding: 4px; font-size: 12px;" 
                                    title="Rename layer">
                             ${isGeoreferenced ? `
-                                <button onclick="toggleLockBasemap(${index})" style="background: ${isSelected ? '#d4edda' : '#f8f9fa'}; color: #333; border: 1px solid #ccc; border-radius: 3px; padding: 4px 8px; margin-right: 5px; cursor: pointer; font-size: 12px;" title="${isSelected ? 'Finish editing' : 'Edit placement'}">${isSelected ? '✅ Done' : '✏️ Edit'}</button>
-                                <button onclick="exportGeoTIFF(${index})" style="background: #0056b3; color: white; border: none; border-radius: 3px; padding: 4px 8px; margin-right: 5px; cursor: pointer; font-size: 12px;" title="Export as GeoTIFF">TIFF</button>
-                                <button onclick="exportBasemapKMZ(${index})" style="background: #28a745; color: white; border: none; border-radius: 3px; padding: 4px 8px; margin-right: 5px; cursor: pointer; font-size: 12px;" title="Export as KMZ">KMZ</button>
+                                <button onclick="toggleLockBasemap(${index})" style="background: ${isSelected ? '#d4edda' : '#f8f9fa'}; color: #333; border: 1px solid #ccc; border-radius: 3px; padding: 4px 7px; cursor: pointer; font-size: 12px;" title="${isSelected ? 'Finish editing' : 'Edit placement'}">${isSelected ? '✅ Done' : '✏️ Edit'}</button>
+                                <button onclick="startBasemapCrop(${index})" style="background: ${isCroppingThis ? '#fef3c7' : '#f8f9fa'}; color: #333; border: 1px solid ${isCroppingThis ? '#d97706' : '#ccc'}; border-radius: 3px; padding: 4px 7px; cursor: pointer; font-size: 12px;" title="Crop image margins">✂️ Crop</button>
+                                ${canUndoCrop ? `<button onclick="undoBasemapCrop(${index})" style="background: #f1f5f9; color: #333; border: 1px solid #cbd5e1; border-radius: 3px; padding: 4px 7px; cursor: pointer; font-size: 12px;" title="Undo last crop">↩️</button>` : ''}
+                                <button onclick="exportGeoTIFF(${index})" style="background: #0056b3; color: white; border: none; border-radius: 3px; padding: 4px 7px; cursor: pointer; font-size: 12px;" title="Export as GeoTIFF">TIFF</button>
+                                <button onclick="exportBasemapKMZ(${index})" style="background: #28a745; color: white; border: none; border-radius: 3px; padding: 4px 7px; cursor: pointer; font-size: 12px;" title="Export as KMZ">KMZ</button>
                             ` : ''}
-                            <button onclick="removeCustomBasemap(${index})" style="background: #ff4d4f; color: white; border: none; border-radius: 3px; padding: 4px 8px; cursor: pointer; font-size: 12px;" title="Remove layer">X</button>
+                            <button onclick="removeCustomBasemap(${index})" style="background: #ff4d4f; color: white; border: none; border-radius: 3px; padding: 4px 7px; cursor: pointer; font-size: 12px;" title="Remove layer">X</button>
                         </div>
                         <div style="width: 100%; display: flex; align-items: center; gap: 8px;">
                             <label style="font-size: 11px; color: #555;">Opacity:</label>
@@ -2509,6 +2513,9 @@
         window.toggleLockBasemap = function(index) {
             const b = customBasemaps[index];
             if (!b || !b.layer || typeof b.layer.select !== 'function') return;
+            if (window.basemapCropTool && window.basemapCropTool.active) {
+                window.basemapCropTool.disable();
+            }
             const currentlyEditing = !!(b.layer._inEditMode || (b.layer.isSelected && b.layer.isSelected()));
             if (currentlyEditing) {
                 // Done clicked: explicitly finish editing and lock
@@ -2553,12 +2560,42 @@
             return M.map(row => row[n]);
         }
 
+        function mulMat3(A, B) {
+            const C = new Array(9).fill(0);
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 3; c++) {
+                    C[r * 3 + c] =
+                        A[r * 3] * B[c] +
+                        A[r * 3 + 1] * B[3 + c] +
+                        A[r * 3 + 2] * B[6 + c];
+                }
+            }
+            return C;
+        }
+
         function solveHomography4Pt(srcPts, dstPts) {
+            // Normalize point coordinates around centroids to avoid ill-conditioning on small lat/lng boxes
+            const normStats = (pts) => {
+                let sx = 0, sy = 0;
+                for (let i = 0; i < 4; i++) { sx += pts[i][0]; sy += pts[i][1]; }
+                const mx = sx / 4, my = sy / 4;
+                let maxR = 0;
+                for (let i = 0; i < 4; i++) {
+                    maxR = Math.max(maxR, Math.abs(pts[i][0] - mx), Math.abs(pts[i][1] - my));
+                }
+                const scale = maxR > 1e-12 ? maxR : 1;
+                return { mx, my, scale };
+            };
+            const sn = normStats(srcPts);
+            const dn = normStats(dstPts);
+
             const A = [];
             const b = [];
             for (let i = 0; i < 4; i++) {
-                const x = srcPts[i][0], y = srcPts[i][1];
-                const u = dstPts[i][0], v = dstPts[i][1];
+                const x = (srcPts[i][0] - sn.mx) / sn.scale;
+                const y = (srcPts[i][1] - sn.my) / sn.scale;
+                const u = (dstPts[i][0] - dn.mx) / dn.scale;
+                const v = (dstPts[i][1] - dn.my) / dn.scale;
                 A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
                 b.push(u);
                 A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
@@ -2566,7 +2603,209 @@
             }
             const h = solveLinearSystem(A, b);
             if (!h) return null;
-            return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+            const Hnorm = [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+            const S = [
+                1 / sn.scale, 0, -sn.mx / sn.scale,
+                0, 1 / sn.scale, -sn.my / sn.scale,
+                0, 0, 1
+            ];
+            const Dinv = [
+                dn.scale, 0, dn.mx,
+                0, dn.scale, dn.my,
+                0, 0, 1
+            ];
+            return mulMat3(Dinv, mulMat3(Hnorm, S));
+        }
+
+        function applyHomography2D(H, x, y) {
+            const denom = H[6] * x + H[7] * y + H[8];
+            if (!Number.isFinite(denom) || Math.abs(denom) < 1e-14) return null;
+            return [
+                (H[0] * x + H[1] * y + H[2]) / denom,
+                (H[3] * x + H[4] * y + H[5]) / denom
+            ];
+        }
+
+        function createCropUvMapper(origCorners) {
+            const nw = origCorners[0], ne = origCorners[1], sw = origCorners[2], se = origCorners[3];
+            const uvSrc = [[0, 0], [1, 0], [0, 1], [1, 1]];
+            const geoDst = [[nw.lng, nw.lat], [ne.lng, ne.lat], [sw.lng, sw.lat], [se.lng, se.lat]];
+            const uvToLngLatH = solveHomography4Pt(uvSrc, geoDst);
+            const lngLatToUvH = solveHomography4Pt(geoDst, uvSrc);
+            if (!uvToLngLatH || !lngLatToUvH) return null;
+
+            const uvToLatLng = (u, v) => {
+                const pt = applyHomography2D(uvToLngLatH, u, v);
+                return pt ? L.latLng(pt[1], pt[0]) : L.latLng(nw.lat, nw.lng);
+            };
+            const latLngToUv = (ll) => {
+                const pt = applyHomography2D(lngLatToUvH, ll.lng, ll.lat);
+                return pt ? { u: pt[0], v: pt[1] } : { u: 0.5, v: 0.5 };
+            };
+            const computeCroppedPixelBounds = (srcW, srcH, uMin, uMax, vMin, vMax) => {
+                const px0 = Math.max(0, Math.min(srcW - 1, Math.round(uMin * srcW)));
+                const px1 = Math.max(px0 + 1, Math.min(srcW, Math.round(uMax * srcW)));
+                const py0 = Math.max(0, Math.min(srcH - 1, Math.round(vMin * srcH)));
+                const py1 = Math.max(py0 + 1, Math.min(srcH, Math.round(vMax * srcH)));
+                return {
+                    px0,
+                    py0,
+                    px1,
+                    py1,
+                    cropW: px1 - px0,
+                    cropH: py1 - py0,
+                    newCorners: [
+                        uvToLatLng(px0 / srcW, py0 / srcH),
+                        uvToLatLng(px1 / srcW, py0 / srcH),
+                        uvToLatLng(px0 / srcW, py1 / srcH),
+                        uvToLatLng(px1 / srcW, py1 / srcH)
+                    ]
+                };
+            };
+            return { uvToLatLng, latLngToUv, computeCroppedPixelBounds };
+        }
+
+        function createNorthUpCropMapper(origCorners) {
+            let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+            origCorners.forEach(c => {
+                if (c.lng < minLng) minLng = c.lng;
+                if (c.lng > maxLng) maxLng = c.lng;
+                if (c.lat < minLat) minLat = c.lat;
+                if (c.lat > maxLat) maxLat = c.lat;
+            });
+            const spanLng = Math.max(1e-9, maxLng - minLng);
+            const spanLat = Math.max(1e-9, maxLat - minLat);
+            const uvToLatLng = (u, v) => L.latLng(maxLat - v * spanLat, minLng + u * spanLng);
+            const latLngToUv = (ll) => ({
+                u: (ll.lng - minLng) / spanLng,
+                v: (maxLat - ll.lat) / spanLat
+            });
+            const getCropRectBounds = (uMin, uMax, vMin, vMax) => {
+                const cMinLng = minLng + uMin * spanLng;
+                const cMaxLng = minLng + uMax * spanLng;
+                const cMaxLat = maxLat - vMin * spanLat;
+                const cMinLat = maxLat - vMax * spanLat;
+                return {
+                    minLng: cMinLng,
+                    maxLng: cMaxLng,
+                    minLat: cMinLat,
+                    maxLat: cMaxLat,
+                    corners: [
+                        L.latLng(cMaxLat, cMinLng),
+                        L.latLng(cMaxLat, cMaxLng),
+                        L.latLng(cMinLat, cMinLng),
+                        L.latLng(cMinLat, cMaxLng)
+                    ]
+                };
+            };
+            return {
+                uvToLatLng,
+                latLngToUv,
+                getCropRectBounds,
+                bbox: { minLng, maxLng, minLat, maxLat }
+            };
+        }
+
+        function renderHomographyWarpToNorthUpRgba(corners, srcWidth, srcHeight, srcRgba, targetBounds, outW, outH) {
+            const nw = corners[0], ne = corners[1], sw = corners[2], se = corners[3];
+            const H = solveHomography4Pt(
+                [
+                    [nw.lng, nw.lat],
+                    [ne.lng, ne.lat],
+                    [sw.lng, sw.lat],
+                    [se.lng, se.lat]
+                ],
+                [
+                    [0, 0],
+                    [srcWidth, 0],
+                    [0, srcHeight],
+                    [srcWidth, srcHeight]
+                ]
+            );
+            if (!H) return null;
+
+            const spanLng = Math.max(1e-12, targetBounds.maxLng - targetBounds.minLng);
+            const spanLat = Math.max(1e-12, targetBounds.maxLat - targetBounds.minLat);
+            const outRgba = new Uint8ClampedArray(outW * outH * 4);
+            const scaleX = spanLng / outW;
+            const scaleY = spanLat / outH;
+
+            for (let row = 0; row < outH; row++) {
+                const lat = targetBounds.maxLat - (row + 0.5) * scaleY;
+                for (let col = 0; col < outW; col++) {
+                    const lng = targetBounds.minLng + (col + 0.5) * scaleX;
+                    const uv = applyHomography2D(H, lng, lat);
+                    if (!uv) continue;
+                    const u = uv[0], v = uv[1];
+                    if (u < 0 || u >= srcWidth || v < 0 || v >= srcHeight) continue;
+
+                    const sx = Math.min(srcWidth - 1, Math.max(0, Math.floor(u)));
+                    const sy = Math.min(srcHeight - 1, Math.max(0, Math.floor(v)));
+                    const sx1 = Math.min(srcWidth - 1, sx + 1);
+                    const sy1 = Math.min(srcHeight - 1, sy + 1);
+                    const fx = u - sx;
+                    const fy = v - sy;
+
+                    const i00 = (sy * srcWidth + sx) * 4;
+                    const i10 = (sy * srcWidth + sx1) * 4;
+                    const i01 = (sy1 * srcWidth + sx) * 4;
+                    const i11 = (sy1 * srcWidth + sx1) * 4;
+                    const dstIdx = (row * outW + col) * 4;
+                    for (let ch = 0; ch < 4; ch++) {
+                        const top = srcRgba[i00 + ch] * (1 - fx) + srcRgba[i10 + ch] * fx;
+                        const bot = srcRgba[i01 + ch] * (1 - fx) + srcRgba[i11 + ch] * fx;
+                        outRgba[dstIdx + ch] = Math.round(top * (1 - fy) + bot * fy);
+                    }
+                }
+            }
+            return { outRgba, scaleX, scaleY };
+        }
+
+        function computeNorthUpOutputDimensions(origCorners, srcWidth, srcHeight, targetBounds, maxDim = 4096) {
+            const nw = origCorners[0], ne = origCorners[1], sw = origCorners[2];
+            const centerLatRad = ((targetBounds.minLat + targetBounds.maxLat) * 0.5) * Math.PI / 180;
+            const cosLat = Math.max(0.1, Math.cos(centerLatRad));
+            const degW = Math.hypot((ne.lng - nw.lng) * cosLat, ne.lat - nw.lat);
+            const degH = Math.hypot((sw.lng - nw.lng) * cosLat, sw.lat - nw.lat);
+            const avgDegPerPx = Math.max(1e-11, ((degW / Math.max(1, srcWidth)) + (degH / Math.max(1, srcHeight))) * 0.5);
+            const targetW = Math.max(1e-11, (targetBounds.maxLng - targetBounds.minLng) * cosLat);
+            const targetH = Math.max(1e-11, targetBounds.maxLat - targetBounds.minLat);
+            const idealW = Math.max(1, Math.round(targetW / avgDegPerPx));
+            const idealH = Math.max(1, Math.round(targetH / avgDegPerPx));
+            const scale = Math.min(1, maxDim / Math.max(idealW, idealH));
+            return {
+                outW: Math.max(1, Math.round(idealW * scale)),
+                outH: Math.max(1, Math.round(idealH * scale))
+            };
+        }
+
+        function replaceBasemapOverlay(b, nextUrl, nextCorners) {
+            if (!b || !b.layer) return null;
+            const prevOpacity = (b.layer.options && b.layer.options.opacity !== undefined)
+                ? b.layer.options.opacity
+                : (b.opacity !== undefined ? b.opacity : 1);
+            if (map.hasLayer(b.layer)) {
+                map.removeLayer(b.layer);
+            }
+            const corners = nextCorners.map(c => L.latLng(c.lat, c.lng));
+            const newOverlay = L.distortableImageOverlay(nextUrl, {
+                corners: corners,
+                mode: 'drag',
+                editable: false,
+                interactive: false,
+                pmIgnore: true,
+                snapIgnore: true,
+                selected: false,
+                opacity: prevOpacity,
+                maxZoom: 24,
+                actions: [L.DragAction, L.ScaleAction, L.DistortAction, L.RotateAction, L.FreeRotateAction, L.OpacityAction, L.RestoreAction, L.ExportAction, L.DeleteAction]
+            });
+            configureDistortableImageOverlay(newOverlay);
+            newOverlay.addTo(map);
+            b.layer = newOverlay;
+            applyCustomBasemapsOrder();
+            renderCustomBasemapsList();
+            return newOverlay;
         }
 
         function buildGeoTiffExportPayload(corners, srcWidth, srcHeight, srcRgba, maxBakeDim = 4096) {
@@ -2644,21 +2883,16 @@
                 outW = Math.max(1, Math.round(baseLongSide * geoRatio));
             }
 
-            const H = solveHomography4Pt(
-                [
-                    [nw.lng, nw.lat],
-                    [ne.lng, ne.lat],
-                    [sw.lng, sw.lat],
-                    [se.lng, se.lat]
-                ],
-                [
-                    [0, 0],
-                    [srcWidth, 0],
-                    [0, srcHeight],
-                    [srcWidth, srcHeight]
-                ]
+            const warped = renderHomographyWarpToNorthUpRgba(
+                corners,
+                srcWidth,
+                srcHeight,
+                srcRgba,
+                { minLng, maxLng, minLat, maxLat },
+                outW,
+                outH
             );
-            if (!H) {
+            if (!warped) {
                 return {
                     data: srcRgba,
                     metadata: {
@@ -2678,48 +2912,15 @@
                 };
             }
 
-            const outRgba = new Uint8ClampedArray(outW * outH * 4);
-            const scaleX = spanLng / outW;
-            const scaleY = spanLat / outH;
-            for (let row = 0; row < outH; row++) {
-                const lat = maxLat - (row + 0.5) * scaleY;
-                for (let col = 0; col < outW; col++) {
-                    const lng = minLng + (col + 0.5) * scaleX;
-                    const denom = H[6] * lng + H[7] * lat + H[8];
-                    if (Math.abs(denom) < 1e-12) continue;
-                    const u = (H[0] * lng + H[1] * lat + H[2]) / denom;
-                    const v = (H[3] * lng + H[4] * lat + H[5]) / denom;
-                    if (u < 0 || u >= srcWidth || v < 0 || v >= srcHeight) continue;
-
-                    const sx = Math.min(srcWidth - 1, Math.max(0, Math.floor(u)));
-                    const sy = Math.min(srcHeight - 1, Math.max(0, Math.floor(v)));
-                    const sx1 = Math.min(srcWidth - 1, sx + 1);
-                    const sy1 = Math.min(srcHeight - 1, sy + 1);
-                    const fx = u - sx;
-                    const fy = v - sy;
-
-                    const i00 = (sy * srcWidth + sx) * 4;
-                    const i10 = (sy * srcWidth + sx1) * 4;
-                    const i01 = (sy1 * srcWidth + sx) * 4;
-                    const i11 = (sy1 * srcWidth + sx1) * 4;
-                    const dstIdx = (row * outW + col) * 4;
-                    for (let ch = 0; ch < 4; ch++) {
-                        const top = srcRgba[i00 + ch] * (1 - fx) + srcRgba[i10 + ch] * fx;
-                        const bot = srcRgba[i01 + ch] * (1 - fx) + srcRgba[i11 + ch] * fx;
-                        outRgba[dstIdx + ch] = Math.round(top * (1 - fy) + bot * fy);
-                    }
-                }
-            }
-
             return {
-                data: outRgba,
+                data: warped.outRgba,
                 metadata: {
                     width: outW,
                     height: outH,
                     GeographicTypeGeoKey: 4326,
                     GeogCitationGeoKey: 'WGS 84',
                     ModelTiepoint: [0, 0, 0, minLng, maxLat, 0],
-                    ModelPixelScale: [scaleX, scaleY, 0],
+                    ModelPixelScale: [warped.scaleX, warped.scaleY, 0],
                     PhotometricInterpretation: 2,
                     SamplesPerPixel: 4
                 }
@@ -2880,6 +3081,9 @@
         window.removeCustomBasemap = function(index) {
             const b = customBasemaps[index];
             if (!b) return;
+            if (window.basemapCropTool && window.basemapCropTool.active && window.basemapCropTool.targetEntry === b) {
+                window.basemapCropTool.disable();
+            }
             
             // Remove from map and layer control
             map.removeLayer(b.layer);
@@ -5138,6 +5342,27 @@
 
                         const spec = this.activeProvider();
                         if (!spec) return;
+
+                        // 0. Optional even-odd outer crop mask
+                        if (spec.cropMask && Array.isArray(spec.cropMask.outer) && Array.isArray(spec.cropMask.inner)) {
+                            ctx.save();
+                            ctx.beginPath();
+                            spec.cropMask.outer.forEach((ll, idx) => {
+                                const p = map.latLngToContainerPoint(ll);
+                                if (idx === 0) ctx.moveTo(p.x, p.y);
+                                else ctx.lineTo(p.x, p.y);
+                            });
+                            ctx.closePath();
+                            spec.cropMask.inner.forEach((ll, idx) => {
+                                const p = map.latLngToContainerPoint(ll);
+                                if (idx === 0) ctx.moveTo(p.x, p.y);
+                                else ctx.lineTo(p.x, p.y);
+                            });
+                            ctx.closePath();
+                            ctx.fillStyle = spec.cropMask.fill || 'rgba(0, 0, 0, 0.48)';
+                            ctx.fill('evenodd');
+                            ctx.restore();
+                        }
 
                         // 1. Optional highlighted polylines (e.g. Merge hovered / selected polyline)
                         if (Array.isArray(spec.highlightLayers)) {
@@ -8714,7 +8939,342 @@
                     }
                 };
 
-                const customTools = [splitTool, mergeTool, parallelTool, offsetTool, movePointsTool, arcTool, continueLineTool, mirrorTool, polyToggleTool, measureTool];
+                const basemapCropTool = {
+                    active: false,
+                    alignMode: 'image', // 'image' | 'north'
+                    targetEntry: null,
+                    origCorners: null,
+                    mapper: null,
+                    uMin: 0,
+                    uMax: 1,
+                    vMin: 0,
+                    vMax: 1,
+                    handles: {},
+                    customNotice: null,
+
+                    enable: function() {
+                        // Activated via startForIndex
+                    },
+
+                    startForIndex: function(index) {
+                        const b = customBasemaps[index];
+                        if (!b || !b.layer || typeof b.layer.getCorners !== 'function') return;
+                        if (this.active && this.targetEntry === b) {
+                            this.disable();
+                            return;
+                        }
+                        if (draw3PR.active) draw3PR.disable();
+                        disableCustomTools(this);
+                        disableAllDrawEditModes();
+                        applyDistortableLockState(b.layer, true);
+
+                        const corners = b.layer.getCorners();
+                        if (!corners || corners.length < 4) return;
+                        const origCorners = corners.map(c => L.latLng(c.lat, c.lng));
+                        this.alignMode = 'image';
+                        const mapper = createCropUvMapper(origCorners);
+                        if (!mapper) return;
+
+                        this.clearHandles();
+                        this.active = true;
+                        this.targetEntry = b;
+                        this.origCorners = origCorners;
+                        this.mapper = mapper;
+                        this.uMin = 0;
+                        this.uMax = 1;
+                        this.vMin = 0;
+                        this.vMax = 1;
+                        this.customNotice = null;
+
+                        this.createHandles();
+                        this.updateHandlePositions();
+                        this.updatePrompt();
+                        toolOverlay.setProvider(() => this.buildOverlaySpec());
+                        renderCustomBasemapsList();
+                    },
+
+                    disable: function() {
+                        const wasActive = this.active;
+                        this.active = false;
+                        this.targetEntry = null;
+                        this.origCorners = null;
+                        this.mapper = null;
+                        this.customNotice = null;
+                        this.clearHandles();
+                        toolOverlay.setProvider(null);
+                        hideToolPrompt();
+                        if (wasActive) renderCustomBasemapsList();
+                    },
+
+                    clearHandles: function() {
+                        for (const key in this.handles) {
+                            const h = this.handles[key];
+                            if (h && map.hasLayer(h)) map.removeLayer(h);
+                        }
+                        this.handles = {};
+                    },
+
+                    makeHandleIcon: function(isCorner) {
+                        const style = isCorner
+                            ? 'width:12px;height:12px;background:#fff;border:2px solid #0284c7;border-radius:2px;box-shadow:0 1px 4px rgba(0,0,0,0.45);'
+                            : 'width:11px;height:11px;background:#fef3c7;border:2px solid #d97706;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.45);';
+                        return L.divIcon({
+                            className: '',
+                            html: `<div style="${style}"></div>`,
+                            iconSize: [14, 14],
+                            iconAnchor: [7, 7]
+                        });
+                    },
+
+                    handleUvForKey: function(key) {
+                        const uMid = (this.uMin + this.uMax) * 0.5;
+                        const vMid = (this.vMin + this.vMax) * 0.5;
+                        switch (key) {
+                            case 'nw': return [this.uMin, this.vMin];
+                            case 'ne': return [this.uMax, this.vMin];
+                            case 'sw': return [this.uMin, this.vMax];
+                            case 'se': return [this.uMax, this.vMax];
+                            case 'n':  return [uMid, this.vMin];
+                            case 's':  return [uMid, this.vMax];
+                            case 'w':  return [this.uMin, vMid];
+                            case 'e':  return [this.uMax, vMid];
+                        }
+                        return [uMid, vMid];
+                    },
+
+                    createHandles: function() {
+                        const keys = ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e'];
+                        keys.forEach((key) => {
+                            const isCorner = key.length === 2;
+                            const [u, v] = this.handleUvForKey(key);
+                            const m = L.marker(this.mapper.uvToLatLng(u, v), {
+                                icon: this.makeHandleIcon(isCorner),
+                                draggable: true,
+                                pmIgnore: true,
+                                snapIgnore: true,
+                                zIndexOffset: 1000
+                            }).addTo(map);
+                            m.on('drag', () => this.onHandleDrag(key, m));
+                            m.on('dragend', () => this.updateHandlePositions());
+                            this.handles[key] = m;
+                        });
+                    },
+
+                    onHandleDrag: function(key, marker) {
+                        if (!this.active || !this.mapper) return;
+                        const uv = this.mapper.latLngToUv(marker.getLatLng());
+                        const minSpan = 0.02;
+                        if (key.includes('w')) this.uMin = Math.max(0, Math.min(this.uMax - minSpan, uv.u));
+                        if (key.includes('e')) this.uMax = Math.min(1, Math.max(this.uMin + minSpan, uv.u));
+                        if (key.includes('n')) this.vMin = Math.max(0, Math.min(this.vMax - minSpan, uv.v));
+                        if (key.includes('s')) this.vMax = Math.min(1, Math.max(this.vMin + minSpan, uv.v));
+                        this.customNotice = null;
+                        this.updateHandlePositions();
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    updateHandlePositions: function() {
+                        if (!this.mapper) return;
+                        for (const key in this.handles) {
+                            const h = this.handles[key];
+                            if (!h) continue;
+                            const [u, v] = this.handleUvForKey(key);
+                            h.setLatLng(this.mapper.uvToLatLng(u, v));
+                        }
+                    },
+
+                    toggleAlignMode: function() {
+                        if (!this.active || !this.origCorners) return;
+                        this.alignMode = this.alignMode === 'image' ? 'north' : 'image';
+                        this.mapper = this.alignMode === 'north'
+                            ? createNorthUpCropMapper(this.origCorners)
+                            : createCropUvMapper(this.origCorners);
+                        this.uMin = 0; this.uMax = 1; this.vMin = 0; this.vMax = 1;
+                        this.customNotice = null;
+                        this.updateHandlePositions();
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    resetCropBounds: function() {
+                        if (!this.active) return;
+                        this.uMin = 0; this.uMax = 1; this.vMin = 0; this.vMax = 1;
+                        this.customNotice = null;
+                        this.updateHandlePositions();
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
+                    },
+
+                    updatePrompt: function() {
+                        if (!this.active || !this.targetEntry) return;
+                        const wPct = Math.round((this.uMax - this.uMin) * 100);
+                        const hPct = Math.round((this.vMax - this.vMin) * 100);
+                        const modeHint = this.alignMode === 'north' ? 'orthogonal north-up' : 'image axes';
+                        const msg = this.customNotice || `Crop "${this.targetEntry.layerName}" (${modeHint}, ${wPct}% × ${hPct}%): drag edge or corner handles`;
+                        const buttons = [
+                            {
+                                label: this.alignMode === 'north' ? 'Align: north-up' : 'Align: image axes',
+                                bg: this.alignMode === 'north' ? '#0284c7' : '#334155',
+                                onClick: () => this.toggleAlignMode()
+                            }
+                        ];
+                        if (Array.isArray(this.targetEntry._cropUndoStack) && this.targetEntry._cropUndoStack.length > 0) {
+                            const targetEntryRef = this.targetEntry;
+                            buttons.push({
+                                label: 'Undo previous crop',
+                                bg: '#475569',
+                                onClick: () => {
+                                    const idx = customBasemaps.indexOf(targetEntryRef);
+                                    this.disable();
+                                    if (idx !== -1) window.undoBasemapCrop(idx);
+                                }
+                            });
+                        }
+                        showToolPrompt(msg, () => this.disable(), () => this.resetCropBounds(), {
+                            applyLabel: 'Apply crop',
+                            onApply: () => this.applyCrop(),
+                            buttons
+                        });
+                    },
+
+                    buildOverlaySpec: function() {
+                        if (!this.active || !this.origCorners || !this.mapper) return null;
+                        const oNW = this.origCorners[0], oNE = this.origCorners[1], oSW = this.origCorners[2], oSE = this.origCorners[3];
+                        const cNW = this.mapper.uvToLatLng(this.uMin, this.vMin);
+                        const cNE = this.mapper.uvToLatLng(this.uMax, this.vMin);
+                        const cSW = this.mapper.uvToLatLng(this.uMin, this.vMax);
+                        const cSE = this.mapper.uvToLatLng(this.uMax, this.vMax);
+
+                        let maskOuter;
+                        if (this.alignMode === 'north' && this.mapper.bbox) {
+                            const bb = this.mapper.bbox;
+                            maskOuter = [
+                                L.latLng(bb.maxLat, bb.minLng),
+                                L.latLng(bb.maxLat, bb.maxLng),
+                                L.latLng(bb.minLat, bb.maxLng),
+                                L.latLng(bb.minLat, bb.minLng)
+                            ];
+                        } else {
+                            maskOuter = [oNW, oNE, oSE, oSW];
+                        }
+
+                        return {
+                            cropMask: {
+                                outer: maskOuter,
+                                inner: [cNW, cNE, cSE, cSW],
+                                fill: 'rgba(0, 0, 0, 0.48)'
+                            },
+                            subPaths: [
+                                { points: [oNW, oNE, oSE, oSW, oNW], color: '#94a3b8', weight: 1.5, dash: [4, 4], opacity: 0.75 },
+                                { points: [cNW, cNE, cSE, cSW, cNW], color: '#00d4ff', weight: 2.5, opacity: 0.98 }
+                            ]
+                        };
+                    },
+
+                    applyCrop: async function() {
+                        if (!this.active || !this.targetEntry || !this.mapper) return;
+                        const isFullUnchanged = this.uMin <= 1e-4 && this.uMax >= 1 - 1e-4 && this.vMin <= 1e-4 && this.vMax >= 1 - 1e-4;
+                        if (this.alignMode === 'image' && isFullUnchanged) {
+                            this.disable();
+                            return;
+                        }
+                        const b = this.targetEntry;
+                        const layerImgEl = b.layer && (b.layer._image || (typeof b.layer.getElement === 'function' ? b.layer.getElement() : null));
+                        let imgUrl = b.url;
+                        if ((imgUrl === 'local_image' || (imgUrl && imgUrl.startsWith('blob:'))) && layerImgEl) {
+                            imgUrl = layerImgEl.src;
+                        } else if (!imgUrl && layerImgEl) {
+                            imgUrl = layerImgEl.src;
+                        }
+                        if (!imgUrl) {
+                            this.customNotice = 'Cannot read image source for cropping';
+                            this.updatePrompt();
+                            return;
+                        }
+
+                        try {
+                            const img = new Image();
+                            img.crossOrigin = 'Anonymous';
+                            img.src = imgUrl;
+                            await new Promise((resolve, reject) => {
+                                img.onload = resolve;
+                                img.onerror = () => reject(new Error('Failed to load image for cropping'));
+                            });
+
+                            const srcW = img.naturalWidth || img.width;
+                            const srcH = img.naturalHeight || img.height;
+
+                            let outCanvas;
+                            let nextCorners;
+
+                            if (this.alignMode === 'north') {
+                                const rectInfo = this.mapper.getCropRectBounds(this.uMin, this.uMax, this.vMin, this.vMax);
+                                const dims = computeNorthUpOutputDimensions(this.origCorners, srcW, srcH, rectInfo);
+                                const srcCanvas = document.createElement('canvas');
+                                srcCanvas.width = srcW;
+                                srcCanvas.height = srcH;
+                                const srcCtx = srcCanvas.getContext('2d');
+                                srcCtx.drawImage(img, 0, 0);
+                                const srcRgba = srcCtx.getImageData(0, 0, srcW, srcH).data;
+                                const warped = renderHomographyWarpToNorthUpRgba(this.origCorners, srcW, srcH, srcRgba, rectInfo, dims.outW, dims.outH);
+                                if (!warped) throw new Error('Could not compute orthogonal crop transform');
+
+                                outCanvas = document.createElement('canvas');
+                                outCanvas.width = dims.outW;
+                                outCanvas.height = dims.outH;
+                                outCanvas.getContext('2d').putImageData(new ImageData(warped.outRgba, dims.outW, dims.outH), 0, 0);
+                                nextCorners = rectInfo.corners;
+                            } else {
+                                const bounds = this.mapper.computeCroppedPixelBounds(srcW, srcH, this.uMin, this.uMax, this.vMin, this.vMax);
+                                outCanvas = document.createElement('canvas');
+                                outCanvas.width = bounds.cropW;
+                                outCanvas.height = bounds.cropH;
+                                outCanvas.getContext('2d').drawImage(img, bounds.px0, bounds.py0, bounds.cropW, bounds.cropH, 0, 0, bounds.cropW, bounds.cropH);
+                                nextCorners = bounds.newCorners;
+                            }
+
+                            const blob = await new Promise((resolve, reject) => {
+                                try {
+                                    outCanvas.toBlob((res) => res ? resolve(res) : reject(new Error('Failed to encode cropped image')), 'image/png');
+                                } catch (secErr) {
+                                    reject(secErr);
+                                }
+                            });
+
+                            const croppedUrl = URL.createObjectURL(blob);
+                            b._cropUndoStack = b._cropUndoStack || [];
+                            b._cropUndoStack.push({
+                                url: imgUrl,
+                                corners: this.origCorners.map(c => L.latLng(c.lat, c.lng))
+                            });
+                            replaceBasemapOverlay(b, croppedUrl, nextCorners);
+                            this.disable();
+                        } catch (err) {
+                            console.error(err);
+                            this.customNotice = 'Crop failed (CORS or image error): ' + err.message;
+                            this.updatePrompt();
+                        }
+                    },
+
+                    undoForIndex: function(index) {
+                        const b = customBasemaps[index];
+                        if (!b || !Array.isArray(b._cropUndoStack) || b._cropUndoStack.length === 0) return;
+                        if (this.active) this.disable();
+                        const prev = b._cropUndoStack.pop();
+                        const currentEl = b.layer && (b.layer._image || (typeof b.layer.getElement === 'function' ? b.layer.getElement() : null));
+                        const currentSrc = currentEl ? currentEl.src : null;
+                        replaceBasemapOverlay(b, prev.url, prev.corners);
+                        if (currentSrc && currentSrc.startsWith('blob:') && currentSrc !== prev.url) {
+                            setTimeout(() => { try { URL.revokeObjectURL(currentSrc); } catch (e) {} }, 2000);
+                        }
+                    }
+                };
+                window.basemapCropTool = basemapCropTool;
+                window.startBasemapCrop = (index) => basemapCropTool.startForIndex(index);
+                window.undoBasemapCrop = (index) => basemapCropTool.undoForIndex(index);
+
+                const customTools = [splitTool, mergeTool, parallelTool, offsetTool, movePointsTool, arcTool, continueLineTool, mirrorTool, polyToggleTool, measureTool, basemapCropTool];
                 const disableCustomTools = (exceptTool = null) => {
                     for (const tool of customTools) {
                         if (tool !== exceptTool && tool.active) tool.disable();
@@ -8999,6 +9559,11 @@
                     if (!typing && e.key === 'Enter' && continueLineTool.active && continueLineTool.target) {
                         e.preventDefault();
                         continueLineTool.finish();
+                        return;
+                    }
+                    if (!typing && e.key === 'Enter' && basemapCropTool.active) {
+                        e.preventDefault();
+                        basemapCropTool.applyCrop();
                         return;
                     }
                     if (e.key === 'Escape') {
