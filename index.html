@@ -240,6 +240,13 @@
             border-bottom-left-radius: 2px;
             border-bottom-right-radius: 2px;
         }
+        .ldi .leaflet-pane .leaflet-overlay-pane img.locked-basemap-img,
+        img.leaflet-image-layer.locked-basemap-img {
+            pointer-events: none !important;
+            cursor: inherit !important;
+            user-select: none;
+            -webkit-user-drag: none;
+        }
     </style>
 </head>
 <body>
@@ -569,6 +576,7 @@
             // 3. Prevent recursive setMode re-entrancy caused by clickTool
             const origSetMode = L.DistortableImage.Edit.prototype.setMode;
             L.DistortableImage.Edit.prototype.setMode = function(newMode) {
+                if (this._overlay && (this._overlay._locked || !this._overlay._inEditMode)) return this;
                 if (this._settingMode) return this;
                 this._settingMode = true;
                 try {
@@ -587,6 +595,17 @@
                 return origEditEnable.call(this);
             };
 
+            if (typeof L.DistortableImage.Edit.prototype.addHooks === 'function') {
+                const origEditAddHooks = L.DistortableImage.Edit.prototype.addHooks;
+                L.DistortableImage.Edit.prototype.addHooks = function() {
+                    if (this._overlay && (this._overlay._locked || !this._overlay._inEditMode)) {
+                        this._enabled = false;
+                        return;
+                    }
+                    return origEditAddHooks.call(this);
+                };
+            }
+
             if (typeof L.DistortableImage.Edit.prototype._enableDragging === 'function') {
                 const origEnableDragging = L.DistortableImage.Edit.prototype._enableDragging;
                 L.DistortableImage.Edit.prototype._enableDragging = function() {
@@ -599,50 +618,82 @@
             }
         }
 
-        function applyDistortableLockState(imgOverlay, locked) {
-            if (!imgOverlay) return;
+        function setElementPointerEventsLocked(el, locked) {
+            if (!el) return;
             if (locked) {
-                imgOverlay._inEditMode = false;
-                imgOverlay._locked = true;
-                imgOverlay.editable = false;
-                if (imgOverlay.options) {
-                    imgOverlay.options.editable = false;
-                    imgOverlay.options.interactive = false;
+                if (el.classList) {
+                    el.classList.add('locked-basemap-img');
+                    el.classList.remove('leaflet-interactive');
                 }
-                if (typeof imgOverlay.deselect === 'function') {
-                    imgOverlay.deselect(true);
-                }
-                if (imgOverlay.editing) {
-                    if (typeof imgOverlay.editing._disableDragging === 'function') {
-                        imgOverlay.editing._disableDragging();
-                    }
-                    if (typeof imgOverlay.editing.enabled === 'function' ? imgOverlay.editing.enabled() : imgOverlay.editing._enabled) {
-                        imgOverlay.editing.disable();
-                    }
-                }
-                const el = typeof imgOverlay.getElement === 'function' ? imgOverlay.getElement() : null;
-                if (el) {
+                if (el.style && typeof el.style.setProperty === 'function') {
+                    el.style.setProperty('pointer-events', 'none', 'important');
+                } else if (el.style) {
                     el.style.pointerEvents = 'none';
-                    el.style.cursor = '';
-                    if (el.classList) el.classList.remove('leaflet-interactive');
                 }
+                if (el.style) el.style.cursor = '';
+                el.draggable = false;
             } else {
-                imgOverlay._inEditMode = true;
-                imgOverlay._locked = false;
-                imgOverlay.editable = true;
-                if (imgOverlay.options) {
-                    imgOverlay.options.editable = true;
-                    imgOverlay.options.interactive = true;
+                if (el.classList) {
+                    el.classList.remove('locked-basemap-img');
+                    el.classList.add('leaflet-interactive');
                 }
-                const el = typeof imgOverlay.getElement === 'function' ? imgOverlay.getElement() : null;
-                if (el) {
+                if (el.style && typeof el.style.setProperty === 'function') {
+                    el.style.setProperty('pointer-events', 'auto', 'important');
+                } else if (el.style) {
                     el.style.pointerEvents = 'auto';
-                    if (el.classList) el.classList.add('leaflet-interactive');
                 }
-                if (imgOverlay.editing && typeof imgOverlay.editing.enable === 'function') {
-                    const already = typeof imgOverlay.editing.enabled === 'function' ? imgOverlay.editing.enabled() : imgOverlay.editing._enabled;
-                    if (!already) imgOverlay.editing.enable();
+            }
+        }
+
+        function applyDistortableLockState(imgOverlay, locked) {
+            if (!imgOverlay || imgOverlay._applyingLockState) return;
+            imgOverlay._applyingLockState = true;
+            try {
+                if (imgOverlay.options) {
+                    imgOverlay.options.pmIgnore = true;
+                    imgOverlay.options.snapIgnore = true;
                 }
+                if (imgOverlay.pm && typeof imgOverlay.pm.disable === 'function') {
+                    imgOverlay.pm.disable();
+                }
+                if (locked) {
+                    imgOverlay._inEditMode = false;
+                    imgOverlay._locked = true;
+                    imgOverlay.editable = false;
+                    if (imgOverlay.options) {
+                        imgOverlay.options.editable = false;
+                        imgOverlay.options.interactive = false;
+                    }
+                    if (typeof imgOverlay.deselect === 'function' && (!imgOverlay.isSelected || imgOverlay.isSelected())) {
+                        imgOverlay.deselect(true);
+                    }
+                    if (imgOverlay.editing) {
+                        if (typeof imgOverlay.editing._disableDragging === 'function') {
+                            imgOverlay.editing._disableDragging();
+                        }
+                        if (typeof imgOverlay.editing.enabled === 'function' ? imgOverlay.editing.enabled() : imgOverlay.editing._enabled) {
+                            imgOverlay.editing.disable();
+                        }
+                    }
+                    const el = typeof imgOverlay.getElement === 'function' ? imgOverlay.getElement() : null;
+                    setElementPointerEventsLocked(el, true);
+                } else {
+                    imgOverlay._inEditMode = true;
+                    imgOverlay._locked = false;
+                    imgOverlay.editable = true;
+                    if (imgOverlay.options) {
+                        imgOverlay.options.editable = true;
+                        imgOverlay.options.interactive = true;
+                    }
+                    const el = typeof imgOverlay.getElement === 'function' ? imgOverlay.getElement() : null;
+                    setElementPointerEventsLocked(el, false);
+                    if (imgOverlay.editing && typeof imgOverlay.editing.enable === 'function') {
+                        const already = typeof imgOverlay.editing.enabled === 'function' ? imgOverlay.editing.enabled() : imgOverlay.editing._enabled;
+                        if (!already) imgOverlay.editing.enable();
+                    }
+                }
+            } finally {
+                imgOverlay._applyingLockState = false;
             }
         }
 
@@ -692,6 +743,16 @@
                 return this;
             };
 
+            if (typeof L.DistortableImageOverlay.prototype._initImage === 'function') {
+                const origInitImage = L.DistortableImageOverlay.prototype._initImage;
+                L.DistortableImageOverlay.prototype._initImage = function(src) {
+                    origInitImage.call(this, src);
+                    if (!this._inEditMode) {
+                        setElementPointerEventsLocked(this.getElement(), true);
+                    }
+                };
+            }
+
             const origOnAdd = L.DistortableImageOverlay.prototype.onAdd;
             L.DistortableImageOverlay.prototype.onAdd = function(map) {
                 origOnAdd.call(this, map);
@@ -716,11 +777,7 @@
                 L.DistortableImageOverlay.prototype._reset = function() {
                     origDistortReset.call(this);
                     if (!this._inEditMode) {
-                        const el = this.getElement();
-                        if (el) {
-                            el.style.pointerEvents = 'none';
-                            if (el.classList) el.classList.remove('leaflet-interactive');
-                        }
+                        setElementPointerEventsLocked(this.getElement(), true);
                     }
                 };
             }
@@ -895,8 +952,7 @@
                     return;
                 }
                 this._locked = false;
-                const el = this.getElement();
-                if (el) el.style.pointerEvents = 'auto';
+                setElementPointerEventsLocked(this.getElement(), false);
                 renderCustomBasemapsList();
             });
 
@@ -2473,6 +2529,203 @@
             renderCustomBasemapsList();
         };
 
+        // Solve 8x8 linear system for planar 2D homography mapping (x, y) -> (u, v)
+        function solveLinearSystem(A, b) {
+            const n = b.length;
+            const M = A.map((row, r) => row.concat([b[r]]));
+            for (let col = 0; col < n; col++) {
+                let pivot = col;
+                for (let r = col + 1; r < n; r++) {
+                    if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
+                }
+                if (Math.abs(M[pivot][col]) < 1e-14) return null;
+                if (pivot !== col) {
+                    const tmp = M[col]; M[col] = M[pivot]; M[pivot] = tmp;
+                }
+                const div = M[col][col];
+                for (let c = col; c <= n; c++) M[col][c] /= div;
+                for (let r = 0; r < n; r++) {
+                    if (r === col) continue;
+                    const factor = M[r][col];
+                    for (let c = col; c <= n; c++) M[r][c] -= factor * M[col][c];
+                }
+            }
+            return M.map(row => row[n]);
+        }
+
+        function solveHomography4Pt(srcPts, dstPts) {
+            const A = [];
+            const b = [];
+            for (let i = 0; i < 4; i++) {
+                const x = srcPts[i][0], y = srcPts[i][1];
+                const u = dstPts[i][0], v = dstPts[i][1];
+                A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+                b.push(u);
+                A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+                b.push(v);
+            }
+            const h = solveLinearSystem(A, b);
+            if (!h) return null;
+            return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+        }
+
+        function buildGeoTiffExportPayload(corners, srcWidth, srcHeight, srcRgba, maxBakeDim = 4096) {
+            const nw = corners[0], ne = corners[1], sw = corners[2], se = corners[3];
+            const minLng = Math.min(nw.lng, ne.lng, sw.lng, se.lng);
+            const maxLng = Math.max(nw.lng, ne.lng, sw.lng, se.lng);
+            const minLat = Math.min(nw.lat, ne.lat, sw.lat, se.lat);
+            const maxLat = Math.max(nw.lat, ne.lat, sw.lat, se.lat);
+            const spanLng = Math.max(1e-9, maxLng - minLng);
+            const spanLat = Math.max(1e-9, maxLat - minLat);
+
+            const expectedSeLng = ne.lng + sw.lng - nw.lng;
+            const expectedSeLat = ne.lat + sw.lat - nw.lat;
+            const affineErr = Math.max(
+                Math.abs(se.lng - expectedSeLng) / spanLng,
+                Math.abs(se.lat - expectedSeLat) / spanLat
+            );
+
+            const a = (ne.lng - nw.lng) / srcWidth;
+            const b = (sw.lng - nw.lng) / srcHeight;
+            const d = (ne.lat - nw.lat) / srcWidth;
+            const e = (sw.lat - nw.lat) / srcHeight;
+            const isAxisAlignedNorthUp = affineErr <= 0.002 &&
+                Math.abs(b) <= 1e-12 && Math.abs(d) <= 1e-12 &&
+                a > 0 && e < 0;
+
+            if (isAxisAlignedNorthUp) {
+                return {
+                    data: srcRgba,
+                    metadata: {
+                        width: srcWidth,
+                        height: srcHeight,
+                        GeographicTypeGeoKey: 4326,
+                        GeogCitationGeoKey: 'WGS 84',
+                        ModelTiepoint: [0, 0, 0, nw.lng, nw.lat, 0],
+                        ModelPixelScale: [a, -e, 0],
+                        PhotometricInterpretation: 2,
+                        SamplesPerPixel: 4
+                    }
+                };
+            }
+
+            if (affineErr <= 0.002) {
+                // Full affine ModelTransformation preserves exact rotation, skew, scale, and mirror without resampling
+                return {
+                    data: srcRgba,
+                    metadata: {
+                        width: srcWidth,
+                        height: srcHeight,
+                        GeographicTypeGeoKey: 4326,
+                        GeogCitationGeoKey: 'WGS 84',
+                        ModelTransformation: [
+                            a, b, 0, nw.lng,
+                            d, e, 0, nw.lat,
+                            0, 0, 0, 0,
+                            0, 0, 0, 1
+                        ],
+                        PhotometricInterpretation: 2,
+                        SamplesPerPixel: 4
+                    }
+                };
+            }
+
+            // Perspective / Distort corners: bake onto orthorectified north-up RGBA GeoTIFF with transparent padding
+            const centerLatRad = ((minLat + maxLat) * 0.5) * Math.PI / 180;
+            const cosLat = Math.max(0.1, Math.cos(centerLatRad));
+            const geoRatio = (spanLng * cosLat) / spanLat;
+            const baseLongSide = Math.min(maxBakeDim, Math.max(srcWidth, srcHeight, 512));
+            let outW, outH;
+            if (geoRatio >= 1) {
+                outW = Math.max(1, Math.round(baseLongSide));
+                outH = Math.max(1, Math.round(baseLongSide / geoRatio));
+            } else {
+                outH = Math.max(1, Math.round(baseLongSide));
+                outW = Math.max(1, Math.round(baseLongSide * geoRatio));
+            }
+
+            const H = solveHomography4Pt(
+                [
+                    [nw.lng, nw.lat],
+                    [ne.lng, ne.lat],
+                    [sw.lng, sw.lat],
+                    [se.lng, se.lat]
+                ],
+                [
+                    [0, 0],
+                    [srcWidth, 0],
+                    [0, srcHeight],
+                    [srcWidth, srcHeight]
+                ]
+            );
+            if (!H) {
+                return {
+                    data: srcRgba,
+                    metadata: {
+                        width: srcWidth,
+                        height: srcHeight,
+                        GeographicTypeGeoKey: 4326,
+                        GeogCitationGeoKey: 'WGS 84',
+                        ModelTransformation: [
+                            a, b, 0, nw.lng,
+                            d, e, 0, nw.lat,
+                            0, 0, 0, 0,
+                            0, 0, 0, 1
+                        ],
+                        PhotometricInterpretation: 2,
+                        SamplesPerPixel: 4
+                    }
+                };
+            }
+
+            const outRgba = new Uint8ClampedArray(outW * outH * 4);
+            const scaleX = spanLng / outW;
+            const scaleY = spanLat / outH;
+            for (let row = 0; row < outH; row++) {
+                const lat = maxLat - (row + 0.5) * scaleY;
+                for (let col = 0; col < outW; col++) {
+                    const lng = minLng + (col + 0.5) * scaleX;
+                    const denom = H[6] * lng + H[7] * lat + H[8];
+                    if (Math.abs(denom) < 1e-12) continue;
+                    const u = (H[0] * lng + H[1] * lat + H[2]) / denom;
+                    const v = (H[3] * lng + H[4] * lat + H[5]) / denom;
+                    if (u < 0 || u >= srcWidth || v < 0 || v >= srcHeight) continue;
+
+                    const sx = Math.min(srcWidth - 1, Math.max(0, Math.floor(u)));
+                    const sy = Math.min(srcHeight - 1, Math.max(0, Math.floor(v)));
+                    const sx1 = Math.min(srcWidth - 1, sx + 1);
+                    const sy1 = Math.min(srcHeight - 1, sy + 1);
+                    const fx = u - sx;
+                    const fy = v - sy;
+
+                    const i00 = (sy * srcWidth + sx) * 4;
+                    const i10 = (sy * srcWidth + sx1) * 4;
+                    const i01 = (sy1 * srcWidth + sx) * 4;
+                    const i11 = (sy1 * srcWidth + sx1) * 4;
+                    const dstIdx = (row * outW + col) * 4;
+                    for (let ch = 0; ch < 4; ch++) {
+                        const top = srcRgba[i00 + ch] * (1 - fx) + srcRgba[i10 + ch] * fx;
+                        const bot = srcRgba[i01 + ch] * (1 - fx) + srcRgba[i11 + ch] * fx;
+                        outRgba[dstIdx + ch] = Math.round(top * (1 - fy) + bot * fy);
+                    }
+                }
+            }
+
+            return {
+                data: outRgba,
+                metadata: {
+                    width: outW,
+                    height: outH,
+                    GeographicTypeGeoKey: 4326,
+                    GeogCitationGeoKey: 'WGS 84',
+                    ModelTiepoint: [0, 0, 0, minLng, maxLat, 0],
+                    ModelPixelScale: [scaleX, scaleY, 0],
+                    PhotometricInterpretation: 2,
+                    SamplesPerPixel: 4
+                }
+            };
+        }
+
         window.exportGeoTIFF = async function(index) {
             const b = customBasemaps[index];
             if (!b || !b.layer || typeof b.layer.getCorners !== 'function') {
@@ -2481,21 +2734,17 @@
             }
             
             try {
-                // Ensure GeoTIFF library is loaded
-                if (!window.GeoTIFF) {
-                    await new Promise((resolve, reject) => {
-                        const script = document.createElement('script');
-                        script.src = 'https://unpkg.com/geotiff@2.1.3/dist-browser/geotiff.js';
-                        script.onload = resolve;
-                        script.onerror = reject;
-                        document.head.appendChild(script);
-                    });
+                if (typeof setGeoTiffProgress === 'function') {
+                    setGeoTiffProgress(15, `Preparing GeoTIFF export for ${b.layerName}...`);
+                    await yieldForUiRepaint();
                 }
+                await ensureGeoTIFFLoaded();
                 
                 // Get the image URL and load it into a canvas
                 let imgUrl = b.url;
-                if ((imgUrl === 'local_image' || imgUrl.startsWith('blob:')) && b.layer._image) {
-                    imgUrl = b.layer._image.src;
+                const layerImgEl = b.layer._image || (typeof b.layer.getElement === 'function' ? b.layer.getElement() : null);
+                if ((imgUrl === 'local_image' || (imgUrl && imgUrl.startsWith('blob:'))) && layerImgEl) {
+                    imgUrl = layerImgEl.src;
                 }
                 
                 const img = new Image();
@@ -2512,27 +2761,16 @@
                 const ctx = canvas.getContext('2d');
                 ctx.drawImage(img, 0, 0);
                 const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+                if (typeof setGeoTiffProgress === 'function') {
+                    setGeoTiffProgress(60, 'Writing GeoTIFF geometry & image data...');
+                    await yieldForUiRepaint();
+                }
                 
                 // Get corners: NW, NE, SW, SE
                 const corners = b.layer.getCorners();
-                
-                // Google Earth requires standard Orthorectified metadata for GeoTIFFs (it rejects 4 tiepoints without a matrix)
-                const metadata = {
-                    width: canvas.width,
-                    height: canvas.height,
-                    GeographicTypeGeoKey: 4326,
-                    GeogCitationGeoKey: 'WGS 84',
-                    ModelTiepoint: [ 0, 0, 0, corners[0].lng, corners[0].lat, 0 ],
-                    ModelPixelScale: [ 
-                        Math.abs((corners[1].lng - corners[0].lng) / canvas.width), 
-                        Math.abs((corners[0].lat - corners[2].lat) / canvas.height), 
-                        0 
-                    ],
-                    PhotometricInterpretation: 2,
-                    SamplesPerPixel: 4
-                };
-                
-                const buffer = await window.GeoTIFF.writeArrayBuffer(imgData.data, metadata);
+                const payload = buildGeoTiffExportPayload(corners, canvas.width, canvas.height, imgData.data);
+                const buffer = await window.GeoTIFF.writeArrayBuffer(payload.data, payload.metadata);
                 
                 const blob = new Blob([buffer], { type: 'image/tiff' });
                 const a = document.createElement('a');
@@ -2545,6 +2783,8 @@
             } catch(e) {
                 console.error(e);
                 alert("Error exporting GeoTIFF: " + e.message);
+            } finally {
+                if (typeof hideGeoTiffProgress === 'function') hideGeoTiffProgress();
             }
         };
 
@@ -2661,36 +2901,488 @@
             document.getElementById('custom-layer-name').value = '';
         });
 
+        function loadScriptOnce(src, globalCheck) {
+            if (globalCheck()) return Promise.resolve();
+            window._loadedScriptPromises = window._loadedScriptPromises || {};
+            if (window._loadedScriptPromises[src]) return window._loadedScriptPromises[src];
+            window._loadedScriptPromises[src] = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = src;
+                script.onload = resolve;
+                script.onerror = () => {
+                    delete window._loadedScriptPromises[src];
+                    reject(new Error('Failed to load script: ' + src));
+                };
+                document.head.appendChild(script);
+            });
+            return window._loadedScriptPromises[src];
+        }
+
+        function ensureGeoTIFFLoaded() {
+            return loadScriptOnce('https://unpkg.com/geotiff@2.1.3/dist-browser/geotiff.js', () => !!window.GeoTIFF);
+        }
+
+        function ensureProj4Loaded() {
+            return loadScriptOnce('https://unpkg.com/proj4@2.11.0/dist/proj4.js', () => !!window.proj4);
+        }
+
+        function solveLinear3x3(A, b) {
+            const M = A.map((row, r) => [row[0], row[1], row[2], b[r]]);
+            for (let col = 0; col < 3; col++) {
+                let pivot = col;
+                for (let r = col + 1; r < 3; r++) {
+                    if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
+                }
+                if (Math.abs(M[pivot][col]) < 1e-14) return null;
+                if (pivot !== col) {
+                    const tmp = M[col]; M[col] = M[pivot]; M[pivot] = tmp;
+                }
+                const div = M[col][col];
+                for (let c = col; c < 4; c++) M[col][c] /= div;
+                for (let r = 0; r < 3; r++) {
+                    if (r === col) continue;
+                    const factor = M[r][col];
+                    for (let c = col; c < 4; c++) M[r][c] -= factor * M[col][c];
+                }
+            }
+            return [M[0][3], M[1][3], M[2][3]];
+        }
+
+        function solveAffineFromTiepoints(tp) {
+            const count = Math.floor((tp ? tp.length : 0) / 6);
+            if (count < 3) return null;
+            const ata = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+            const bx = [0, 0, 0];
+            const by = [0, 0, 0];
+            for (let k = 0; k < count; k++) {
+                const i = tp[k * 6];
+                const j = tp[k * 6 + 1];
+                const x = tp[k * 6 + 3];
+                const y = tp[k * 6 + 4];
+                const row = [i, j, 1];
+                for (let r = 0; r < 3; r++) {
+                    bx[r] += row[r] * x;
+                    by[r] += row[r] * y;
+                    for (let c = 0; c < 3; c++) ata[r][c] += row[r] * row[c];
+                }
+            }
+            const cx = solveLinear3x3(ata, bx);
+            const cy = solveLinear3x3(ata, by);
+            if (!cx || !cy) return null;
+            return (col, row) => [
+                cx[0] * col + cx[1] * row + cx[2],
+                cy[0] * col + cy[1] * row + cy[2]
+            ];
+        }
+
+        function extractGeoTiffCornerCoordsInCrs(image) {
+            const w = image.getWidth();
+            const h = image.getHeight();
+            const fd = image.fileDirectory || {};
+            const geoKeys = (typeof image.getGeoKeys === 'function' ? image.getGeoKeys() : null) || {};
+            const pxOffset = geoKeys.GTRasterTypeGeoKey === 2 ? -0.5 : 0;
+
+            let pxToCrs = null;
+            const mt = fd.ModelTransformation;
+            if (mt && mt.length >= 16) {
+                const hasScaleOrRot = Math.abs(mt[0]) > 0 || Math.abs(mt[1]) > 0 || Math.abs(mt[4]) > 0 || Math.abs(mt[5]) > 0;
+                if (hasScaleOrRot) {
+                    pxToCrs = (col, row) => [
+                        mt[0] * col + mt[1] * row + mt[3],
+                        mt[4] * col + mt[5] * row + mt[7]
+                    ];
+                }
+            }
+
+            const tp = fd.ModelTiepoint;
+            const scale = fd.ModelPixelScale;
+            if (!pxToCrs && tp && tp.length >= 6 && scale && scale.length >= 2 && (Math.abs(scale[0]) > 0 || Math.abs(scale[1]) > 0)) {
+                const i0 = tp[0], j0 = tp[1], x0 = tp[3], y0 = tp[4];
+                const sx = scale[0], sy = scale[1];
+                pxToCrs = (col, row) => [
+                    x0 + (col - i0) * sx,
+                    y0 - (row - j0) * sy
+                ];
+            }
+
+            if (!pxToCrs && tp && tp.length >= 18) {
+                pxToCrs = solveAffineFromTiepoints(tp);
+            }
+
+            if (!pxToCrs) {
+                const bbox = image.getBoundingBox();
+                if (!bbox || bbox.length < 4) throw new Error('GeoTIFF has no spatial reference tags');
+                const [minX, minY, maxX, maxY] = bbox;
+                pxToCrs = (col, row) => [
+                    minX + (col / w) * (maxX - minX),
+                    maxY - (row / h) * (maxY - minY)
+                ];
+            }
+
+            return {
+                nw: pxToCrs(pxOffset, pxOffset),
+                ne: pxToCrs(w + pxOffset, pxOffset),
+                sw: pxToCrs(pxOffset, h + pxOffset),
+                se: pxToCrs(w + pxOffset, h + pxOffset),
+                geoKeys
+            };
+        }
+
+        function getGeoKeyUnitName(geoKeys) {
+            const u = geoKeys.ProjLinearUnitsGeoKey;
+            if (u === 9002) return 'ft';
+            if (u === 9003) return 'us-ft';
+            return 'm';
+        }
+
+        function getGeoKeyUnitMetersFactor(geoKeys) {
+            if (typeof geoKeys.ProjLinearUnitSizeGeoKey === 'number' && geoKeys.ProjLinearUnitSizeGeoKey > 0) {
+                return geoKeys.ProjLinearUnitSizeGeoKey;
+            }
+            const u = geoKeys.ProjLinearUnitsGeoKey;
+            if (u === 9002) return 0.3048;
+            if (u === 9003) return 1200 / 3937;
+            return 1;
+        }
+
+        function buildProj4FromGeoKeys(geoKeys) {
+            if (!geoKeys || !geoKeys.ProjCoordTransGeoKey) return null;
+            const ct = geoKeys.ProjCoordTransGeoKey;
+            let proj = '';
+            if (ct === 1) proj = 'tmerc';
+            else if (ct === 7) proj = 'merc';
+            else if (ct === 8 || ct === 9) proj = 'lcc';
+            else if (ct === 11) proj = 'aea';
+            else return null;
+
+            const lat0 = geoKeys.ProjNatOriginLatGeoKey ?? geoKeys.ProjFalseOriginLatGeoKey ?? geoKeys.ProjCenterLatGeoKey ?? 0;
+            const lon0 = geoKeys.ProjNatOriginLongGeoKey ?? geoKeys.ProjFalseOriginLongGeoKey ?? geoKeys.ProjCenterLongGeoKey ?? 0;
+            const lat1 = geoKeys.ProjStdParallel1GeoKey;
+            const lat2 = geoKeys.ProjStdParallel2GeoKey;
+            const k0 = geoKeys.ProjScaleAtNatOriginGeoKey ?? geoKeys.ProjScaleAtCenterGeoKey;
+            const unitFactor = getGeoKeyUnitMetersFactor(geoKeys);
+            const x0 = (geoKeys.ProjFalseEastingGeoKey ?? geoKeys.ProjFalseOriginEastingGeoKey ?? 0) * unitFactor;
+            const y0 = (geoKeys.ProjFalseNorthingGeoKey ?? geoKeys.ProjFalseOriginNorthingGeoKey ?? 0) * unitFactor;
+
+            const parts = [`+proj=${proj}`, `+lat_0=${lat0}`, `+lon_0=${lon0}`];
+            if (lat1 !== undefined) parts.push(`+lat_1=${lat1}`);
+            if (lat2 !== undefined) parts.push(`+lat_2=${lat2}`);
+            if (k0 !== undefined) parts.push(`+k_0=${k0}`);
+            parts.push(`+x_0=${x0}`, `+y_0=${y0}`);
+
+            const gcs = geoKeys.GeographicTypeGeoKey;
+            if (gcs === 4269) parts.push('+datum=NAD83');
+            else if (gcs === 4267) parts.push('+datum=NAD27');
+            else if (gcs === 4326) parts.push('+datum=WGS84');
+            else parts.push('+ellps=GRS80');
+
+            if (typeof geoKeys.ProjLinearUnitSizeGeoKey === 'number' && geoKeys.ProjLinearUnitSizeGeoKey > 0) {
+                parts.push(`+to_meter=${geoKeys.ProjLinearUnitSizeGeoKey}`);
+            } else {
+                parts.push(`+units=${getGeoKeyUnitName(geoKeys)}`);
+            }
+            parts.push('+no_defs');
+            return parts.join(' ');
+        }
+
+        function getBuiltInEpsgProj4(code) {
+            if (code === 4326) return '+proj=longlat +datum=WGS84 +no_defs';
+            if (code === 3857 || code === 900913 || code === 3785) {
+                return '+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +no_defs';
+            }
+            if (code >= 32601 && code <= 32660) {
+                return `+proj=utm +zone=${code - 32600} +datum=WGS84 +units=m +no_defs`;
+            }
+            if (code >= 32701 && code <= 32760) {
+                return `+proj=utm +zone=${code - 32700} +south +datum=WGS84 +units=m +no_defs`;
+            }
+            if (code >= 26901 && code <= 26923) {
+                return `+proj=utm +zone=${code - 26900} +datum=NAD83 +units=m +no_defs`;
+            }
+            return null;
+        }
+
+        async function resolveGeoTiffToWgs84(geoKeys, sampleCoord) {
+            const pcs = geoKeys && geoKeys.ProjectedCSTypeGeoKey;
+            const gcs = geoKeys && geoKeys.GeographicTypeGeoKey;
+            const epsg = (pcs && pcs !== 32767) ? pcs : ((gcs && gcs !== 32767) ? gcs : null);
+
+            if (epsg === 4326 || (!pcs && (!gcs || gcs === 4326))) {
+                if (sampleCoord && (Math.abs(sampleCoord[0]) > 180 || Math.abs(sampleCoord[1]) > 90)) {
+                    await ensureProj4Loaded();
+                    return (xy) => window.proj4('EPSG:3857', 'EPSG:4326', xy);
+                }
+                return (xy) => [xy[0], xy[1]];
+            }
+
+            await ensureProj4Loaded();
+
+            if (epsg) {
+                const epsgKey = `EPSG:${epsg}`;
+                if (!window.proj4.defs(epsgKey)) {
+                    let def = getBuiltInEpsgProj4(epsg);
+                    if (!def) {
+                        try {
+                            const resp = await fetch(`https://epsg.io/${epsg}.proj4`);
+                            if (resp.ok) {
+                                const txt = (await resp.text()).trim();
+                                if (txt.includes('+proj=')) def = txt;
+                            }
+                        } catch (fetchErr) {
+                            console.warn('epsg.io lookup failed for', epsgKey, fetchErr);
+                        }
+                    }
+                    if (!def) def = buildProj4FromGeoKeys(geoKeys);
+                    if (!def) throw new Error(`Unsupported GeoTIFF CRS (${epsgKey}). Could not resolve projection definition.`);
+                    window.proj4.defs(epsgKey, def);
+                }
+                return (xy) => window.proj4(epsgKey, 'EPSG:4326', xy);
+            }
+
+            const keyProj = buildProj4FromGeoKeys(geoKeys);
+            if (!keyProj) throw new Error('GeoTIFF uses an unsupported user-defined projection.');
+            return (xy) => window.proj4(keyProj, 'EPSG:4326', xy);
+        }
+
+        function ensureGeoTiffProgressUi() {
+            let banner = document.getElementById('geotiff-progress-banner');
+            if (banner) return banner;
+            banner = document.createElement('div');
+            banner.id = 'geotiff-progress-banner';
+            banner.style.cssText = 'position:fixed; top:18px; left:50%; transform:translateX(-50%); z-index:10000; display:none; width:360px; max-width:calc(100vw - 32px); background:rgba(15,23,42,0.95); color:#f8fafc; padding:12px 16px; border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,0.45); border:1px solid rgba(148,163,184,0.35); font-size:13px;';
+            banner.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                    <span id="geotiff-progress-status" style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Loading GeoTIFF...</span>
+                    <span id="geotiff-progress-pct" style="font-variant-numeric:tabular-nums; color:#93c5fd; font-weight:700;">0%</span>
+                </div>
+                <div style="width:100%; height:8px; background:rgba(148,163,184,0.25); border-radius:999px; overflow:hidden;">
+                    <div id="geotiff-progress-bar" style="width:0%; height:100%; background:#3b82f6; border-radius:999px; transition:width 0.12s ease-out;"></div>
+                </div>
+            `;
+            document.body.appendChild(banner);
+            return banner;
+        }
+
+        function setGeoTiffProgress(pct, statusText) {
+            const banner = ensureGeoTiffProgressUi();
+            banner.style.display = 'block';
+            const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+            const st = document.getElementById('geotiff-progress-status');
+            const pctEl = document.getElementById('geotiff-progress-pct');
+            const bar = document.getElementById('geotiff-progress-bar');
+            if (st && statusText) st.textContent = statusText;
+            if (pctEl) pctEl.textContent = clamped + '%';
+            if (bar) bar.style.width = clamped + '%';
+        }
+
+        function hideGeoTiffProgress() {
+            const banner = document.getElementById('geotiff-progress-banner');
+            if (banner) banner.style.display = 'none';
+        }
+
+        function yieldForUiRepaint() {
+            return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        }
+
+        function writeRasterChunkToRgba(data, channels, rgba, dstY0, chunkH, targetW, bits, sampleFormat, noData, hasNoData, fixedMaxVal = null) {
+            const is16Bit = bits > 8 && !(data instanceof Uint8Array || data instanceof Uint8ClampedArray);
+            let maxVal = fixedMaxVal !== null ? fixedMaxVal : (bits > 8 ? ((1 << bits) - 1) : 255);
+            if (fixedMaxVal === null && (sampleFormat === 3 || data instanceof Float32Array || data instanceof Float64Array)) {
+                let hi = -Infinity;
+                for (let i = 0; i < data.length; i++) {
+                    const v = data[i];
+                    if (Number.isFinite(v) && (!hasNoData || v !== noData) && v > hi) hi = v;
+                }
+                maxVal = hi > 0 ? hi : 1;
+            }
+            const toByte = (v) => (is16Bit || maxVal !== 255) ? Math.max(0, Math.min(255, Math.round((v / maxVal) * 255))) : v;
+            const pixelCount = targetW * chunkH;
+            const dstOffset = dstY0 * targetW * 4;
+
+            for (let i = 0; i < pixelCount; i++) {
+                const o = dstOffset + i * 4;
+                if (channels >= 4) {
+                    const b = i * channels;
+                    rgba[o] = toByte(data[b]);
+                    rgba[o + 1] = toByte(data[b + 1]);
+                    rgba[o + 2] = toByte(data[b + 2]);
+                    rgba[o + 3] = toByte(data[b + 3]);
+                } else if (channels === 3) {
+                    const b = i * 3;
+                    const r = data[b], g = data[b + 1], bl = data[b + 2];
+                    rgba[o] = toByte(r);
+                    rgba[o + 1] = toByte(g);
+                    rgba[o + 2] = toByte(bl);
+                    rgba[o + 3] = (hasNoData && r === noData && g === noData && bl === noData) ? 0 : 255;
+                } else {
+                    const v = data[i * channels];
+                    const byteV = toByte(v);
+                    rgba[o] = byteV;
+                    rgba[o + 1] = byteV;
+                    rgba[o + 2] = byteV;
+                    rgba[o + 3] = (hasNoData && v === noData) ? 0 : 255;
+                }
+            }
+        }
+
+        async function renderGeoTiffToBlobUrl(image, maxDim = 4096, onProgress = null) {
+            const origW = image.getWidth();
+            const origH = image.getHeight();
+            const scale = Math.min(1, maxDim / Math.max(origW, origH));
+            const targetW = Math.max(1, Math.round(origW * scale));
+            const targetH = Math.max(1, Math.round(origH * scale));
+            const fd = image.fileDirectory || {};
+            const noData = fd.GDAL_NODATA !== undefined ? parseFloat(fd.GDAL_NODATA) : null;
+            const hasNoData = noData !== null && !Number.isNaN(noData);
+            const bits = (image.getBitsPerSample && image.getBitsPerSample()[0]) || 8;
+            const sampleFormat = (image.getSampleFormat && image.getSampleFormat()) || 1;
+            const rgba = new Uint8ClampedArray(targetW * targetH * 4);
+
+            const canChunk = sampleFormat !== 3 && targetH >= 64 && origH >= 64;
+            if (canChunk) {
+                const chunks = 8;
+                let useReadRGB = true;
+                for (let c = 0; c < chunks; c++) {
+                    const dstY0 = Math.floor((c * targetH) / chunks);
+                    const dstY1 = Math.floor(((c + 1) * targetH) / chunks);
+                    const chunkH = dstY1 - dstY0;
+                    if (chunkH <= 0) continue;
+                    const srcY0 = Math.floor((dstY0 * origH) / targetH);
+                    const srcY1 = Math.min(origH, Math.max(srcY0 + 1, Math.round((dstY1 * origH) / targetH)));
+
+                    let data;
+                    if (useReadRGB) {
+                        try {
+                            data = await image.readRGB({ window: [0, srcY0, origW, srcY1], width: targetW, height: chunkH, interleave: true, enableAlpha: true });
+                        } catch (rgbErr) {
+                            useReadRGB = false;
+                            data = await image.readRasters({ window: [0, srcY0, origW, srcY1], width: targetW, height: chunkH, interleave: true });
+                        }
+                    } else {
+                        data = await image.readRasters({ window: [0, srcY0, origW, srcY1], width: targetW, height: chunkH, interleave: true });
+                    }
+                    const channels = Math.max(1, Math.round(data.length / (targetW * chunkH)));
+                    writeRasterChunkToRgba(data, channels, rgba, dstY0, chunkH, targetW, bits, sampleFormat, noData, hasNoData);
+                    if (onProgress) {
+                        await onProgress(35 + Math.round(((c + 1) / chunks) * 50), `Decoding raster (${Math.round(((c + 1) / chunks) * 100)}%)...`);
+                    }
+                }
+            } else {
+                let data;
+                try {
+                    data = await image.readRGB({ width: targetW, height: targetH, interleave: true, enableAlpha: true });
+                } catch (rgbErr) {
+                    data = await image.readRasters({ width: targetW, height: targetH, interleave: true });
+                }
+                const channels = Math.max(1, Math.round(data.length / (targetW * targetH)));
+                writeRasterChunkToRgba(data, channels, rgba, 0, targetH, targetW, bits, sampleFormat, noData, hasNoData);
+                if (onProgress) await onProgress(85, 'Decoding raster (100%)...');
+            }
+
+            if (onProgress) await onProgress(92, 'Rendering image overlay...');
+            const canvas = document.createElement('canvas');
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext('2d');
+            ctx.putImageData(new ImageData(rgba, targetW, targetH), 0, 0);
+
+            const blob = await new Promise((resolve, reject) => {
+                canvas.toBlob((b) => b ? resolve(b) : reject(new Error('Failed to encode GeoTIFF canvas')), 'image/png');
+            });
+            return URL.createObjectURL(blob);
+        }
+
         // GeoTIFF Import Logic
         document.getElementById('import-geotiff-btn').addEventListener('click', () => document.getElementById('geotiff-import').click());
         document.getElementById('geotiff-import').addEventListener('change', async function(e) {
             const file = e.target.files[0];
             if (!file) return;
 
+            const importBtn = document.getElementById('import-geotiff-btn');
+            const origBtnText = importBtn ? importBtn.innerText : '';
+            if (importBtn) {
+                importBtn.disabled = true;
+                importBtn.innerText = 'Loading GeoTIFF...';
+            }
+
+            const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
             try {
+                if (!L.distortableImageOverlay) {
+                    throw new Error('Georeferencing plugin not loaded yet.');
+                }
+                setGeoTiffProgress(8, `Reading ${file.name} (${sizeMb} MB)...`);
+                await yieldForUiRepaint();
+                await ensureGeoTIFFLoaded();
+
                 const arrayBuffer = await file.arrayBuffer();
-                const georaster = await parseGeoraster(arrayBuffer);
-                const geoTiffLayer = new GeoRasterLayer({
-                    georaster: georaster,
-                    opacity: 1,
-                    resolution: 256
+                setGeoTiffProgress(22, 'Parsing GeoTIFF metadata & projection...');
+                await yieldForUiRepaint();
+
+                const tiff = await window.GeoTIFF.fromArrayBuffer(arrayBuffer);
+                const image = await tiff.getImage();
+
+                const rawCorners = extractGeoTiffCornerCoordsInCrs(image);
+                const toWgs84 = await resolveGeoTiffToWgs84(rawCorners.geoKeys, rawCorners.nw);
+
+                const toLatLng = (xy) => {
+                    const ll = toWgs84([xy[0], xy[1]]);
+                    if (!ll || !Number.isFinite(ll[0]) || !Number.isFinite(ll[1])) {
+                        throw new Error('Failed to project GeoTIFF corner coordinates to WGS84.');
+                    }
+                    return L.latLng(ll[1], ll[0]);
+                };
+
+                // Exact corner order expected by L.distortableImageOverlay: [NW, NE, SW, SE]
+                const imageCorners = [
+                    toLatLng(rawCorners.nw),
+                    toLatLng(rawCorners.ne),
+                    toLatLng(rawCorners.sw),
+                    toLatLng(rawCorners.se)
+                ];
+
+                setGeoTiffProgress(35, 'Decoding raster (0%)...');
+                await yieldForUiRepaint();
+
+                const imgUrl = await renderGeoTiffToBlobUrl(image, 4096, async (pct, msg) => {
+                    setGeoTiffProgress(pct, msg);
+                    await yieldForUiRepaint();
                 });
-                
+
+                setGeoTiffProgress(97, 'Adding locked image layer...');
+                await yieldForUiRepaint();
+
+                const imgOverlay = L.distortableImageOverlay(imgUrl, {
+                    corners: imageCorners,
+                    mode: 'drag',
+                    editable: false,
+                    interactive: false,
+                    pmIgnore: true,
+                    snapIgnore: true,
+                    selected: false,
+                    maxZoom: 24,
+                    actions: [L.DragAction, L.ScaleAction, L.DistortAction, L.RotateAction, L.FreeRotateAction, L.OpacityAction, L.RestoreAction, L.ExportAction, L.DeleteAction],
+                });
+
+                configureDistortableImageOverlay(imgOverlay);
+                imgOverlay.addTo(map);
+
                 const layerName = file.name;
-                layerControl.addBaseLayer(geoTiffLayer, layerName);
-                geoTiffLayer.addTo(map);
-                
                 const id = 'custom_layer_' + Date.now();
-                customBasemaps.push({ id, url: 'local_file', wmsLayer: '', layerName, layer: geoTiffLayer });
+                customBasemaps.push({ id, url: 'local_image', wmsLayer: '', layerName, layer: imgOverlay });
                 renderCustomBasemapsList();
-                
-                map.fitBounds(geoTiffLayer.getBounds());
-                alert(`Added ${layerName} to basemaps!`);
+
+                map.fitBounds(L.latLngBounds(imageCorners));
             } catch (err) {
                 console.error(err);
                 alert("Error loading GeoTIFF: " + err.message);
+            } finally {
+                hideGeoTiffProgress();
+                if (importBtn) {
+                    importBtn.disabled = false;
+                    importBtn.innerText = origBtnText;
+                }
+                e.target.value = '';
             }
-            e.target.value = '';
         });
 
         // Image Georeferencing Logic
@@ -2720,6 +3412,8 @@
                 mode: 'drag',
                 editable: false,
                 interactive: false,
+                pmIgnore: true,
+                snapIgnore: true,
                 selected: false,
                 maxZoom: 24,
                 actions: [L.DragAction, L.ScaleAction, L.DistortAction, L.RotateAction, L.FreeRotateAction, L.OpacityAction, L.RestoreAction, L.ExportAction, L.DeleteAction],
@@ -2781,6 +3475,8 @@
                     mode: 'drag',
                     editable: false,
                     interactive: false,
+                    pmIgnore: true,
+                    snapIgnore: true,
                     selected: false,
                     maxZoom: 24,
                     actions: [L.DragAction, L.ScaleAction, L.DistortAction, L.RotateAction, L.FreeRotateAction, L.OpacityAction, L.RestoreAction, L.ExportAction, L.DeleteAction],
@@ -9520,6 +10216,8 @@
                         mode: 'drag',
                         editable: false,
                         interactive: false,
+                        pmIgnore: true,
+                        snapIgnore: true,
                         selected: false,
                         maxZoom: 24,
                         actions: [L.DragAction, L.ScaleAction, L.DistortAction, L.RotateAction, L.FreeRotateAction, L.OpacityAction, L.RestoreAction, L.ExportAction, L.DeleteAction],
