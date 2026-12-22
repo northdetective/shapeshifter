@@ -281,6 +281,7 @@
                     <option value="Tracks/SBNO Coasters/Silver_Comet.geojson">Silver Comet (Niagara)</option>
 					<option value="Tracks/SBNO Coasters/Superman.geojson">Superman: Ride of Steel (Six Flags America)</option>
 					<option value="Tracks/SBNO Coasters/Switchback.geojson">Switchback (ZDT)</option>
+                    <option value="Tracks/SBNO Coasters/Dragon.geojson">The Dragon (Ocean Park)</option>
                     <option value="Tracks/SBNO Coasters/WildOne.geojson">Wild One (Six Flags America)</option>
 					<option value="Tracks/SBNO Coasters/X2.geojson">X2 (Six Flags Magic Mountain)</option>
                 </optgroup>
@@ -443,9 +444,25 @@
 
                 <optgroup label="Arrow Custom Looping Coasters">
                     <option value="Tracks/Arrow/Looper/Anaconda.geojson">Anaconda (Kings Dominion)</option>
+                    <option value="Tracks/Arrow/Looper/Canyon_Blaster.geojson">Canyon Blaster (Adventuredome)</option>
+                    <option value="Tracks/Arrow/Looper/Carolina_Cyclone.geojson">Carolina Cyclone (Carowinds)</option>
+                    <option value="Tracks/Arrow/Looper/Corkscrew_(Cedar_Point).geojson">Corkscrew (Cedar Point)</option>
+                    <option value="Tracks/Arrow/Looper/Corkscrew_(Valleyfair!).geojson">Corkscrew (Valleyfair!)</option>
+                    <option value="Tracks/Arrow/Looper/Double_Loop.geojson">Double Loop (Geauga Lake)</option>
+                    <option value="Tracks/Arrow/Looper/Drachen_Fire.geojson">Drachen Fire (Busch Gardens Williamsburg)</option>
+                    <option value="Tracks/Arrow/Looper/Dragon_Fyre.geojson">Dragon Fyre (Canada's Wonderland)</option>
+                    <option value="Tracks/Arrow/Looper/Fantasia_Special.geojson">Fantasia Special (Tongdo Fantasia)</option>
+                    <option value="Tracks/Arrow/Looper/Gold_Coaster.geojson">Gold Coaster (Dreamworld)</option>
                     <option value="Tracks/Arrow/Looper/GASM.geojson">Great American Scream Machine (Six Flags Great Adventure)</option>
+                    <option value="Tracks/Arrow/Looper/Loch_Ness_Monster.geojson">Loch Ness Monster (Busch Gardens Williamsburg)</option>
+                    <option value="Tracks/Arrow/Looper/Orient_Express.geojson">Orient Express (Worlds of Fun)</option>
+                    <option value="Tracks/Arrow/Looper/Roller_Coaster.geojson">Roller Coaster (Winter Wonderland Kuwait)</option>
+                    <option value="Tracks/Arrow/Looper/Rolling_X-Train.geojson">Rolling X-Train (Everland)</option>
                     <option value="Tracks/Arrow/Looper/Shockwave.geojson">Shockwave (Six Flags Great America)</option>
+                    <option value="Tracks/Arrow/Looper/Steel_Phantom.geojson">Steel Phantom (Kennywood)</option>
+                    <option value="Tracks/Arrow/Looper/Tennessee_Tornado.geojson">Tennessee Tornado (Dollywood)</option>
                     <option value="Tracks/Arrow/Looper/Viper.geojson">Viper (Darien Lake)</option>
+                    <option value="Tracks/Arrow/Looper/Viper_SFMM.geojson">Viper (Six Flags Magic Mountain)</option>
                     <option value="Tracks/Arrow/Looper/Vortex.geojson">Vortex (Kings Island)</option>
                 </optgroup>
             </select>
@@ -513,9 +530,6 @@
             </label>
             <label style="display: block; margin-top: 5px; font-size: 14px; cursor: pointer;">
                 <input type="checkbox" id="group-move-toggle" checked> Grouped features move/rotate as one unit
-            </label>
-            <label style="display: block; margin-top: 5px; font-size: 14px; cursor: pointer;">
-                <input type="checkbox" id="cad-fill-polygons"> Import closed lines as polygons (.dxf)
             </label>
             <label style="display: block; margin-top: 5px; font-size: 14px; cursor: pointer;">
                 <input type="checkbox" id="cad-units-meters"> Export .dxf in meters (feet by default)
@@ -4002,6 +4016,8 @@
                             const allowEdgeSnap = !pmOpts || pmOpts.snapSegment !== false;
                             if (allowEdgeSnap && typeof findClosestEdgeHit === 'function') {
                                 const edgeHit = findClosestEdgeHit(rawLatLng, candidates, 20);
+                                if (!edgeHit) {
+                                }
                                 if (edgeHit) {
                                     return { latlng: L.latLng(edgeHit.latlng.lat, edgeHit.latlng.lng), snapped: true, snapKind: 'edge' };
                                 }
@@ -4625,7 +4641,7 @@
                     const dC = wrap(aC - aA);
                     const sweep = (dC > 1e-6 && dC < dB - 1e-6) ? dB : -(TAU - dB);
                     const rawSteps = (segmentCount !== null && segmentCount !== undefined) ? segmentCount : arcSegmentCount;
-                    const steps = Math.max(2, Math.min(64, Math.round(rawSteps || 12)));
+                    const steps = Math.max(2, Math.min(256, Math.round(rawSteps || 12)));
 
                     const pts = [];
                     for (let i = 0; i <= steps; i++) {
@@ -4658,19 +4674,22 @@
                     return Object.assign({}, baseExtra, {
                         sliderLabel: 'Segments:',
                         sliderMin: 2,
-                        sliderMax: 64,
+                        sliderMax: 32,
+                        sliderHardMax: 256,
                         sliderStep: 1,
                         sliderWidth: '115px',
                         sliderValue: arcSegmentCount,
                         showSliderValue: true,
                         onSliderInput: (val) => {
-                            arcSegmentCount = Math.max(2, Math.min(64, Math.round(val || 12)));
+                            arcSegmentCount = Math.max(2, Math.min(256, Math.round(val || 12)));
                             toolOverlay.scheduleRedraw();
                         }
                     });
                 }
 
-                function findSnapAwareLatLng(rawLatLng, selfLayer = null, maxPx = 18) {
+
+
+                function findSnapAwareLatLng(rawLatLng, selfLayer = null, maxPx = 15) {
                     const snapSelf = snapSelfToggle ? snapSelfToggle.checked : true;
                     const snapOther = snapOtherToggle ? snapOtherToggle.checked : false;
                     const allLayers = getEditableVectorLayers(true);
@@ -4684,9 +4703,11 @@
                         return { latlng: L.latLng(rawLatLng.lat, rawLatLng.lng), snapped: false, hit: null };
                     }
                     const hit = findClosestVertexHit(rawLatLng, candidates, maxPx);
+
                     return {
                         latlng: hit ? L.latLng(hit.latlng.lat, hit.latlng.lng) : L.latLng(rawLatLng.lat, rawLatLng.lng),
                         snapped: !!hit,
+
                         hit
                     };
                 }
@@ -5278,10 +5299,104 @@
                 toolPromptSlider.value = '0';
                 toolPromptSlider.style.cssText = 'width:140px; cursor:pointer;';
                 const toolPromptSliderValue = document.createElement('span');
-                toolPromptSliderValue.style.cssText = 'font-size:12px; min-width:22px; text-align:right; display:none;';
+                toolPromptSliderValue.title = 'Click to type exact number (can exceed slider max)';
+                toolPromptSliderValue.style.cssText = 'font-size:12px; min-width:26px; text-align:center; padding:1px 6px; border-radius:4px; background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.28); cursor:pointer; display:none; user-select:none;';
+                const toolPromptSliderInput = document.createElement('input');
+                toolPromptSliderInput.type = 'number';
+                toolPromptSliderInput.style.cssText = 'width:54px; padding:1px 4px; font-size:12px; font-weight:600; color:#0f172a; background:#ffffff; border:1px solid #38bdf8; border-radius:4px; text-align:center; display:none; box-sizing:border-box;';
                 toolPromptSliderWrap.appendChild(toolPromptSliderLabel);
                 toolPromptSliderWrap.appendChild(toolPromptSlider);
                 toolPromptSliderWrap.appendChild(toolPromptSliderValue);
+                toolPromptSliderWrap.appendChild(toolPromptSliderInput);
+                L.DomEvent.on(toolPromptSliderInput, 'mousedown mouseup pointerdown pointerup click dblclick', L.DomEvent.stopPropagation);
+
+                let _activePromptSliderExtra = null;
+                let _promptSliderInputCancelled = false;
+
+                function closePromptSliderTypedInput(commit = true) {
+                    if (toolPromptSliderInput.style.display === 'none') return;
+                    const extra = _activePromptSliderExtra;
+                    const rawVal = parseFloat(toolPromptSliderInput.value);
+                    toolPromptSliderInput.style.display = 'none';
+                    if (extra && extra.showSliderValue) {
+                        toolPromptSliderValue.style.display = 'inline';
+                    }
+                    if (commit && extra && typeof extra.onSliderInput === 'function' && Number.isFinite(rawVal)) {
+                        const sMin = extra.sliderMin !== undefined ? extra.sliderMin : -100;
+                        const sMax = extra.sliderMax !== undefined ? extra.sliderMax : 100;
+                        const sHardMax = extra.sliderHardMax !== undefined ? extra.sliderHardMax : Math.max(sMax, rawVal);
+                        const sStep = extra.sliderStep !== undefined ? extra.sliderStep : 0.5;
+                        let clamped = Math.max(sMin, Math.min(sHardMax, rawVal));
+                        if (sStep >= 1) clamped = Math.round(clamped);
+                        toolPromptSlider.value = String(Math.min(sMax, clamped));
+                        if (extra.showSliderValue) {
+                            toolPromptSliderValue.textContent = String(clamped);
+                        }
+                        extra.onSliderInput(clamped);
+                    }
+                }
+
+                toolPromptSliderValue.addEventListener('click', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    if (!_activePromptSliderExtra || !_activePromptSliderExtra.showSliderValue) return;
+                    const extra = _activePromptSliderExtra;
+                    _promptSliderInputCancelled = false;
+                    toolPromptSliderInput.min = String(extra.sliderMin !== undefined ? extra.sliderMin : 2);
+                    toolPromptSliderInput.max = String(extra.sliderHardMax !== undefined ? extra.sliderHardMax : (extra.sliderMax !== undefined ? extra.sliderMax : 256));
+                    toolPromptSliderInput.step = String(extra.sliderStep !== undefined ? extra.sliderStep : 1);
+                    toolPromptSliderInput.value = toolPromptSliderValue.textContent || toolPromptSlider.value;
+                    toolPromptSliderValue.style.display = 'none';
+                    toolPromptSliderInput.style.display = 'inline-block';
+                    setTimeout(() => {
+                        try {
+                            toolPromptSliderInput.focus();
+                            toolPromptSliderInput.select();
+                        } catch (err) {}
+                    }, 0);
+                });
+
+                toolPromptSliderInput.addEventListener('keydown', (ev) => {
+                    if (ev.key === 'Enter') {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        closePromptSliderTypedInput(true);
+                    } else if (ev.key === 'Escape') {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        _promptSliderInputCancelled = true;
+                        closePromptSliderTypedInput(false);
+                    }
+                });
+                toolPromptSliderInput.addEventListener('blur', () => {
+                    const shouldCommit = !_promptSliderInputCancelled;
+                    _promptSliderInputCancelled = false;
+                    closePromptSliderTypedInput(shouldCommit);
+                });
+
+                toolPromptSliderWrap.addEventListener('wheel', (ev) => {
+                    if (!_activePromptSliderExtra || typeof _activePromptSliderExtra.onSliderInput !== 'function') return;
+                    if (toolPromptSliderInput.style.display !== 'none') return;
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    const extra = _activePromptSliderExtra;
+                    const sMin = extra.sliderMin !== undefined ? extra.sliderMin : -100;
+                    const sMax = extra.sliderMax !== undefined ? extra.sliderMax : 100;
+                    const sStep = extra.sliderStep !== undefined ? extra.sliderStep : 0.5;
+                    const curShown = extra.showSliderValue ? parseFloat(toolPromptSliderValue.textContent) : parseFloat(toolPromptSlider.value);
+                    const curBase = Number.isFinite(curShown) ? curShown : parseFloat(toolPromptSlider.value);
+                    const dir = ev.deltaY < 0 ? 1 : -1;
+                    const mult = ev.shiftKey ? 4 : 1;
+                    let next = curBase + dir * sStep * mult;
+                    next = Math.max(sMin, Math.min(sMax, next));
+                    if (sStep >= 1) next = Math.round(next);
+                    else next = Math.round(next * 1000) / 1000;
+                    toolPromptSlider.value = String(next);
+                    if (extra.showSliderValue) {
+                        toolPromptSliderValue.textContent = String(next);
+                    }
+                    extra.onSliderInput(next);
+                }, { passive: false });
                 const toolPromptBoxBtn = document.createElement('button');
                 toolPromptBoxBtn.textContent = 'Box select';
                 toolPromptBoxBtn.style.cssText = 'padding:3px 8px; font-size:12px; background:#334155; color:#fff; border:none; border-radius:4px; cursor:pointer; display:none;';
@@ -5351,7 +5466,10 @@
                         toolPromptSlider.style.width = extra.sliderWidth || '140px';
                         toolPromptSliderWrap.style.display = 'inline-flex';
                         const initVal = extra.sliderValue !== undefined ? extra.sliderValue : 0;
-                        toolPromptSlider.value = String(initVal);
+                        _activePromptSliderExtra = extra;
+                        toolPromptSliderInput.style.display = 'none';
+                        const sliderRangeMax = extra.sliderMax !== undefined ? extra.sliderMax : 100;
+                        toolPromptSlider.value = String(Math.min(sliderRangeMax, initVal));
                         if (extra.showSliderValue) {
                             toolPromptSliderValue.style.display = 'inline';
                             toolPromptSliderValue.textContent = String(initVal);
@@ -5368,6 +5486,8 @@
                     } else {
                         toolPromptSliderWrap.style.display = 'none';
                         toolPromptSliderValue.style.display = 'none';
+                        _activePromptSliderExtra = null;
+                        toolPromptSliderInput.style.display = 'none';
                         toolPromptSlider.oninput = null;
                     }
 
@@ -5416,6 +5536,8 @@
                 }
 
                 function hideToolPrompt() {
+                    _activePromptSliderExtra = null;
+                    toolPromptSliderInput.style.display = 'none';
                     toolPromptSupposedVisible = false;
                     toolPromptEl.style.display = 'none';
                     toolPromptSliderWrap.style.display = 'none';
@@ -5459,6 +5581,7 @@
 
                     setProvider: function(provider) {
                         const wasActive = !!this.activeProvider;
+
                         this.activeProvider = provider;
                         if (provider) {
                             this.ensureCanvas();
@@ -6434,7 +6557,6 @@
 
                 const splitTool = {
                     active: false,
-                    mode: 'single', // 'single' | 'multi'
                     splitCount: 0,
                     hoverPoint: null,
                     btnNode: splitBtn,
@@ -6444,7 +6566,6 @@
                         disableCustomTools(this);
                         disableAllDrawEditModes();
                         this.active = true;
-                        this.mode = 'single';
                         this.splitCount = 0;
                         this.hoverPoint = null;
                         map._container.style.cursor = 'crosshair';
@@ -6472,32 +6593,14 @@
                         this.btnNode.style.backgroundColor = '';
                     },
 
-                    toggleMode: function() {
-                        this.mode = this.mode === 'single' ? 'multi' : 'single';
-                        this.updatePrompt();
-                        toolOverlay.scheduleRedraw();
-                    },
-
                     updatePrompt: function() {
                         if (!this.active) return;
-                        const modeBtn = {
-                            label: this.mode === 'single' ? 'Mode: single cut' : 'Mode: multipoint cuts',
-                            bg: this.mode === 'single' ? '#0284c7' : '#7c3aed',
-                            onClick: () => this.toggleMode()
-                        };
-                        if (this.mode === 'multi') {
-                            const countText = this.splitCount > 0 ? ` (${this.splitCount} cut${this.splitCount === 1 ? '' : 's'} made)` : '';
-                            const msg = `Split polyline (multipoint)${countText}: click points to split, then press ENTER`;
-                            showToolPrompt(msg, () => this.disable(), null, {
-                                applyLabel: 'Done',
-                                onApply: () => this.disable(),
-                                buttons: [modeBtn]
-                            });
-                        } else {
-                            showToolPrompt('Split polyline: click on a line or vertex point to split', () => this.disable(), null, {
-                                buttons: [modeBtn]
-                            });
-                        }
+                        const countText = this.splitCount > 0 ? ` (${this.splitCount} cut${this.splitCount === 1 ? '' : 's'} made)` : '';
+                        const msg = `Split polyline${countText}: click points on a line or vertex to split, then press ENTER`;
+                        showToolPrompt(msg, () => this.disable(), null, {
+                            applyLabel: 'Done',
+                            onApply: () => this.disable()
+                        });
                     },
 
                     onMouseMove: function(e) {
@@ -6613,14 +6716,10 @@
                         }
 
                         renderSavedList();
-                        if (this.mode === 'multi') {
-                            this.splitCount++;
-                            this.hoverPoint = null;
-                            this.updatePrompt();
-                            toolOverlay.scheduleRedraw();
-                        } else {
-                            this.disable();
-                        }
+                        this.splitCount++;
+                        this.hoverPoint = null;
+                        this.updatePrompt();
+                        toolOverlay.scheduleRedraw();
                     }
                 };
 
@@ -7908,6 +8007,8 @@
                         this.seqSelectMode = false;
                         this.boxDrag = null;
                         this.dragSession = null;
+
+
                         this.pendingClick = null;
 
                         if (map.boxZoom) {
@@ -7940,6 +8041,8 @@
                             this.prevDraggingEnabled = null;
                         }
                         this.dragSession = null;
+
+
                         this.boxDrag = null;
                         this.pendingClick = null;
                     },
@@ -8240,6 +8343,7 @@
                                 }
                             }
                         }
+
                         return { layers, rects, subPaths, markers };
                     },
 
@@ -8304,6 +8408,9 @@
                             }
                             this.dragSession = {
                                 originProj: map.project(latlng),
+                                _extOff: (false &&
+                                    getEditableVectorLayers(true)
+                                ),
                                 startClientX: e.clientX,
                                 startClientY: e.clientY,
                                 clickedEntry: selectedHit.entry,
@@ -8363,6 +8470,7 @@
                             const containerPt = this.eventToContainerPoint(e);
                             const curLatLng = map.containerPointToLatLng(containerPt);
                             const deltaProj = map.project(curLatLng).subtract(this.dragSession.originProj);
+
                             const touched = new Set();
                             for (const item of this.dragSession.items) {
                                 const nextLatLng = map.unproject(item.startProj.add(deltaProj));
@@ -8559,10 +8667,12 @@
                             });
                         }
 
+
                         return { layers, lines, subPaths, markers };
                     },
 
                     onMouseMove: function(e) {
+
                         const snap = findSnapAwareLatLng(e.latlng, null, 16);
                         this.hoverLatLng = snap.latlng;
                         this.hoverSnapped = snap.snapped;
@@ -8572,6 +8682,7 @@
                     onClick: function(e) {
                         const origEv = e && e.originalEvent;
                         if (origEv && origEv.target && origEv.target.closest && origEv.target.closest('#tool-prompt-banner, .leaflet-control')) return;
+
                         const snap = findSnapAwareLatLng(e.latlng, null, 16);
                         const pt = snap.latlng;
 
@@ -8758,6 +8869,8 @@
                         if (!this.active || !this.isDrawing()) return;
                         const hm = this.drawInst._hintMarker;
                         this.hoverLatLng = (hm && hm._snapped) ? L.latLng(hm.getLatLng().lat, hm.getLatLng().lng) : L.latLng(e.latlng.lat, e.latlng.lng);
+                        if (true) {
+                        }
                         toolOverlay.scheduleRedraw();
                     },
 
@@ -8782,6 +8895,8 @@
                         } else if (this.startLatLng && this.hoverLatLng) {
                             lines.push({ a: this.startLatLng, b: this.hoverLatLng, color: '#3388ff', weight: 2, dash: [5, 5], opacity: 0.75 });
                         }
+
+
                         return { lines, subPaths, markers };
                     },
 
@@ -8810,6 +8925,7 @@
 
                         const arcPts = computeCircularArcPoints(this.startLatLng, this.endLatLng, pt);
                         const existing = drawInst._layer.getLatLngs();
+
                         const isClosingPoly = drawInst._shape === 'Polygon' &&
                             existing.length >= 2 &&
                             Math.abs(this.endLatLng.lat - existing[0].lat) < 1e-7 &&
@@ -9138,7 +9254,8 @@
                             if (this.hoverEndpoint) {
                                 markers.push({ latlng: this.hoverEndpoint.latlng, radius: 9.5, color: '#16a34a', fill: 'rgba(34,197,94,0.28)', weight: 2.8 });
                             }
-                            return { layers, lines, subPaths, markers };
+    
+                        return { layers, lines, subPaths, markers };
                         }
 
                         const tip = this.getTipLatLng();
@@ -9170,6 +9287,7 @@
                             });
                         }
 
+
                         return { layers, lines, subPaths, markers };
                     },
 
@@ -9180,6 +9298,7 @@
                             toolOverlay.scheduleRedraw();
                             return;
                         }
+
                         const snap = findSnapAwareLatLng(e.latlng, this.target.layer, 16);
                         this.hoverCursor = snap.latlng;
                         this.hoverSnapped = snap.snapped;
@@ -9207,6 +9326,7 @@
                             return;
                         }
                         if (this.arcMode && (Date.now() - this._arcActivatedAt < 60)) return;
+
 
                         const snap = findSnapAwareLatLng(e.latlng, this.target.layer, 16);
                         const pt = snap.latlng;
@@ -9553,6 +9673,7 @@
                             }
                             return;
                         }
+
                         const snap = findSnapAwareLatLng(e.latlng, null, 16);
                         this.hoverLatLng = snap.latlng;
                         toolOverlay.scheduleRedraw();
@@ -9570,6 +9691,7 @@
                             toolOverlay.scheduleRedraw();
                             return;
                         }
+
                         const snap = findSnapAwareLatLng(e.latlng, null, 16);
                         if (!this.axisP1) {
                             this.axisP1 = snap.latlng;
@@ -9661,12 +9783,15 @@
 
                     clearAllMeasurements: function() {
                         const count = this.countTotalMeasurements();
-                        if (count === 0) return;
-                        if (typeof confirm === 'function' && !confirm(`Delete all ${count} persisted measurement${count === 1 ? '' : 's'} and label${count === 1 ? '' : 's'}?`)) return;
+                        const hasTransient = !!(this.selectedLayer || this.hoverLayer || this.rulerP1 || this.rulerP2 || this.runStartHit || this.selectedSegment || this.selectedRun || this.selectedP2pId);
+                        if (count === 0 && !hasTransient) return;
+                        if (count > 0 && typeof confirm === 'function' && !confirm(`Clear all ${count} set measurement${count === 1 ? '' : 's'} and label${count === 1 ? '' : 's'}?`)) return;
                         for (const lyr of getEditableVectorLayers(true)) {
                             setLayerSegmentLabelsArray(lyr, []);
                         }
                         clearAllPersistedP2pMeasurements();
+                        this.selectedLayer = null;
+                        this.hoverLayer = null;
                         this.rulerP1 = null;
                         this.rulerP2 = null;
                         this.resetLabelState();
@@ -10459,7 +10584,7 @@
                         if (closeBtn) closeBtn.onclick = () => this.disable();
                         if (shapeBtn) shapeBtn.onclick = () => this.setMode('shape');
                         if (ptsBtn) ptsBtn.onclick = () => this.setMode('points');
-                        if (clearBtn) clearBtn.onclick = () => this.clearMeasurement();
+                        if (clearBtn) clearBtn.onclick = () => this.clearAllMeasurements();
                         this.bindExtraCardEvents(focusCustom);
                     },
 
@@ -10481,7 +10606,7 @@
                         showToolPrompt(
                             msg,
                             () => this.disable(),
-                            (this.selectedLayer || this.rulerP1 || this.runStartHit) ? () => this.clearMeasurement() : null,
+                            (this.selectedLayer || this.rulerP1 || this.runStartHit || this.countTotalMeasurements() > 0) ? () => this.clearAllMeasurements() : null,
                             {
                                 resetLabel: 'Clear',
                                 buttons: [
@@ -10533,6 +10658,7 @@
                                 markers.push({ latlng: this.rulerP2, radius: 7, color: '#0284c7', fill: '#e0f2fe', weight: 2.5, label: 'B' });
                             }
                             if (this.mode === 'points' && this.hoverSnap && !this.rulerP2) {
+
                                 markers.push({
                                     latlng: this.hoverSnap.latlng,
                                     radius: this.hoverSnap.snapped ? 8.5 : 5.5,
@@ -10564,6 +10690,7 @@
                         this.hoverSnap = hit
                             ? { latlng: L.latLng(hit.latlng.lat, hit.latlng.lng), snapped: true }
                             : { latlng: L.latLng(e.latlng.lat, e.latlng.lng), snapped: false };
+
                         if (this.rulerP1 && !this.rulerP2) {
                             this.renderCard();
                         }
@@ -10594,6 +10721,7 @@
                             }
                         }
                         const pt = hit ? L.latLng(hit.latlng.lat, hit.latlng.lng) : L.latLng(e.latlng.lat, e.latlng.lng);
+
                         if (!this.rulerP1 || this.rulerP2) {
                             this.rulerP1 = pt;
                             this.rulerP1Anchor = createMeasurementPointAnchor(pt, hit);
@@ -11375,10 +11503,12 @@
                     }
                 });
                 map.on('pm:drawend', () => {
+
                     inlineArcController.detach(true);
                 });
                 map.on('pm:globaleditmodetoggled', (e) => {
                     if (e && e.enabled) disableCustomTools();
+
                 });
                 map.on('pm:globaldragmodetoggled', (e) => { if (e.enabled) disableCustomTools(); });
                 const removalHoverController = {
@@ -11471,7 +11601,7 @@
 
                 document.addEventListener('keydown', (e) => {
                     const tag = e.target && e.target.tagName;
-                    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+                    const typing = (tag === 'INPUT' && e.target.type !== 'range') || tag === 'TEXTAREA' || tag === 'SELECT';
                     if (!typing && (e.key === 'a' || e.key === 'A')) {
                         if (inlineArcController.isDrawing()) {
                             e.preventDefault();
@@ -11489,14 +11619,14 @@
                         if (inAnyArc) {
                             e.preventDefault();
                             const delta = (e.key === ']' || e.key === '=') ? (e.shiftKey ? 4 : 1) : (e.shiftKey ? -4 : -1);
-                            arcSegmentCount = Math.max(2, Math.min(64, arcSegmentCount + delta));
-                            toolPromptSlider.value = String(arcSegmentCount);
+                            arcSegmentCount = Math.max(2, Math.min(256, arcSegmentCount + delta));
+                            toolPromptSlider.value = String(Math.min(32, arcSegmentCount));
                             toolPromptSliderValue.textContent = String(arcSegmentCount);
                             toolOverlay.scheduleRedraw();
                             return;
                         }
                     }
-                    if (!typing && e.key === 'Enter' && splitTool.active && splitTool.mode === 'multi') {
+                    if (!typing && e.key === 'Enter' && splitTool.active) {
                         e.preventDefault();
                         splitTool.disable();
                         return;
@@ -11522,6 +11652,14 @@
                         return;
                     }
                     if (e.key === 'Escape') {
+                        if (typeof toolPromptSliderInput !== 'undefined' && e.target === toolPromptSliderInput) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+                            _promptSliderInputCancelled = true;
+                            closePromptSliderTypedInput(false);
+                            return;
+                        }
                         e.preventDefault();
                         e.stopPropagation();
                         if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
@@ -11544,11 +11682,13 @@
                     }
                 }, true);
             }
+
         }, 500);
 
         // Toggle Snap Logic & Overhaul
         const snapSelfToggle = document.getElementById('snap-self-toggle');
         const snapOtherToggle = document.getElementById('snap-other-toggle');
+
 
         function updateSnap() {
             const snapSelf = snapSelfToggle ? snapSelfToggle.checked : true;
@@ -11654,6 +11794,7 @@
             this._snapList = filterSnapListForMarker(this, e);
             try {
                 return origEditHandleSnapping.call(this, t);
+
             } finally {
                 this._snapList = oldSnapList;
             }
@@ -11672,6 +11813,7 @@
             this._snapList = filterSnapListForMarker(this, e);
             try {
                 return origDrawHandleSnapping.call(this, t);
+
             } finally {
                 this._snapList = oldSnapList;
             }
@@ -12173,6 +12315,8 @@
         map.on('mousemove', e => { globalMouseLatLng = e.latlng; });
 
         function handleDragStart(e) {
+            if (false) {
+            }
             const layer = e.layer || e.target;
             const moveAsUnit = document.getElementById('group-move-toggle');
             if (!moveAsUnit || !moveAsUnit.checked) return;
@@ -12196,7 +12340,11 @@
         
         function handleDrag(e) {
             const layer = e.layer || e.target;
-            if (!groupMoveData || groupMoveData.baseLayer !== layer) return;
+
+            if (!groupMoveData || groupMoveData.baseLayer !== layer) {
+                if (typeof window !== 'undefined' && typeof window.scheduleSegmentLabelsRedraw === 'function') window.scheduleSegmentLabelsRedraw();
+                return;
+            }
             const currentFirst = getFirstLatLng(layer.getLatLngs ? layer.getLatLngs() : layer.getLatLng());
             const startFirst = getFirstLatLng(groupMoveData.baseStartCoords);
             if (!currentFirst || !startFirst) return;
@@ -12216,6 +12364,8 @@
         
         function handleDragEnd(e) {
             groupMoveData = null;
+
+
             requestAnimationFrame(applyVectorDrawOrder);
         }
 
@@ -12344,6 +12494,8 @@
         map.on('pm:rotate', handleLiveLayerGeometryChange);
         map.on('pm:rotateend', handleRotateEnd);
 
+
+
         function handleLiveLayerGeometryChange() {
             if (typeof window !== 'undefined' && typeof window.scheduleSegmentLabelsRedraw === 'function') window.scheduleSegmentLabelsRedraw();
         }
@@ -12386,6 +12538,7 @@
                 e.layer.on('pm:edit', handleLayerPmEdit);
                 e.layer.off('pm:markerdrag', handleLiveLayerGeometryChange);
                 e.layer.on('pm:markerdrag', handleLiveLayerGeometryChange);
+
                 e.layer.off('pm:vertexadded', handleLayerVertexAdded);
                 e.layer.on('pm:vertexadded', handleLayerVertexAdded);
                 e.layer.off('pm:vertexremoved', handleLayerVertexRemoved);
@@ -12606,7 +12759,6 @@
                 } else if (ext === 'dxf') {
                     if (typeof window.DxfParser === 'undefined') throw new Error("DXF Parser library not loaded.");
                     
-                    const fillAsPolygon = document.getElementById('cad-fill-polygons').checked;
                     const unitScale = document.getElementById('cad-units-meters').checked ? 1.0 : 3.280839895;
                     
                     const text = await file.text();
@@ -12691,33 +12843,14 @@
                     }
 
                     paths.forEach((coords, idx) => {
-                        const start = coords[0];
-                        const end = coords[coords.length - 1];
-                        const isClosed = Math.abs(start[0] - end[0]) < 1e-8 && Math.abs(start[1] - end[1]) < 1e-8;
-                        
-                        if (isClosed && coords.length > 3 && fillAsPolygon) {
-                            // Ensure strict coordinate match for GeoJSON Polygon spec
-                            if (coords[0][0] !== coords[coords.length - 1][0] || coords[0][1] !== coords[coords.length - 1][1]) {
-                                coords[coords.length - 1] = [...coords[0]];
+                        features.push({
+                            type: "Feature",
+                            properties: { layer: pathLayers[idx] },
+                            geometry: {
+                                type: "LineString",
+                                coordinates: coords
                             }
-                            features.push({
-                                type: "Feature",
-                                properties: { layer: pathLayers[idx] },
-                                geometry: {
-                                    type: "Polygon",
-                                    coordinates: [coords]
-                                }
-                            });
-                        } else {
-                            features.push({
-                                type: "Feature",
-                                properties: { layer: pathLayers[idx] },
-                                geometry: {
-                                    type: "LineString",
-                                    coordinates: coords
-                                }
-                            });
-                        }
+                        });
                     });
                     
                     geojsonData = {
